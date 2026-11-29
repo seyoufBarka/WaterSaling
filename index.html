@@ -2132,11 +2132,15 @@ renderRowsFiltered(list){
       st = `<button class="btn btn-primary btn-sm" onclick="SalePointsView.confirmReceive('${s.id}')">استلام</button>`;
     }
 
- let act = '—';
+let act = '—';
 if(cm){
-  if(s.state === 'مرجع') act = '—';
-  else if(s.state === 'نفاد') act = '<span style="color:var(--danger);font-weight:700;">نفاد الشحنة</span>';
-  else act = `<button class="btn btn-edit btn-sm" onclick="SalePointsView.returnShip('${s.id}')">إرجاع الشحنة</button>`;
+  act = '';
+  if(mgr && s.state !== 'مرجع'){
+    act += `<button class="btn btn-edit btn-sm" title="تعديل" onclick="SalePointsView.editShip('${s.id}')">${ICONS.edit}</button> `;
+  }
+  if(s.state === 'نفاد') act += '<span style="color:var(--danger);font-weight:700;">نفاد الشحنة</span>';
+  else if(s.state !== 'مرجع') act += `<button class="btn btn-edit btn-sm" onclick="SalePointsView.returnShip('${s.id}')">إرجاع الشحنة</button>`;
+  if(!act) act = '—';
 }
 
     return `<tr>
@@ -2304,6 +2308,152 @@ if(cm){
       if(p) await Sheet.adjust('products',p.id,{SeyoufProdQnty:it.qty,SeyoufProdSpend:-it.qty});
     }
     await this.load();
+  },
+
+    /* ================= تعديل الشحنة ================= */
+  editing:null,
+  async editShip(id){
+    if(!Auth.isManager()) return;
+    let row;
+    try{ row = await Sheet.get('salepoints',id); }catch(e){ return; }
+    if(!row){alert('الشحنة غير موجودة');return;}
+    const s = M.salep.from(row);
+    if(s.state==='مرجع'){alert('لا يمكن تعديل شحنة مرجعة');return;}
+    try{ this.products = await ProductsView.fetch(); }catch(e){ return; }
+    this.editing = s;
+
+    document.getElementById('spTable').style.display='none';
+    document.getElementById('spBar').style.display='none';
+
+    const rows = s.items.map((it,i)=>{
+      const sold = it.give - it.qty;
+      const p = this.products.find(x=>String(x.name).replace(/,/g,'،')===it.name);
+      return `<tr data-sold="${sold}" data-old="${it.give}" data-price="${it.price}"
+                  data-avail="${p?p.quantity:0}" data-found="${p?1:0}">
+        <td>${esc(it.name)}<div class="item-note"></div>
+            <div style="font-size:.72rem;color:var(--text-muted);">المتاح في المخزون: ${p?p.quantity:'—'}</div></td>
+        <td>${it.price}</td>
+        <td>${sold}</td>
+        <td><input type="number" class="ed-give" value="${it.give}" min="${sold}" oninput="SalePointsView.recalcEdit()"></td>
+        <td class="ed-rem">${it.qty}</td>
+        <td class="ed-total"><b>${it.total.toFixed(2)}</b></td>
+      </tr>`;
+    }).join('');
+
+    document.getElementById('spDetail').innerHTML = `
+      <div class="detail-card">
+        <h3 style="color:var(--primary-dark);margin:0 0 6px;">تعديل الشحنة ${esc(s.number)}</h3>
+        <p style="color:var(--text-muted);font-size:.82rem;margin-bottom:12px;">
+          المندوب: <b>${esc(s.userName)}</b> — عدّل العدد الإجمالي (المعطى) لكل منتج.
+          الزيادة تُخصم من المخزون، والنقصان يُرجع إلى المخزون.
+        </p>
+        <div class="table-card"><div class="table-wrapper">
+          <table class="data-table" style="min-width:auto;">
+            <thead><tr><th>المنتج</th><th>السعر</th><th>المصروف</th><th>العدد الإجمالي (المعطى)</th><th>المتبقي</th><th>سعر البيع</th></tr></thead>
+            <tbody id="spEditItems">${rows}</tbody>
+          </table>
+        </div></div>
+        <div class="totals totals-3col">
+          <div class="total-item"><span>إجمالي المعطى</span><span id="edTotalGive">0</span></div>
+          <div class="total-item"><span>إجمالي المتبقي</span><span id="edTotalRem">0</span></div>
+          <div class="total-item"><span>إجمالي سعر البيع</span><span id="edTotalAmt">0</span></div>
+        </div>
+        <div class="inv-actions">
+          <button class="btn btn-save" id="spEditSave" onclick="SalePointsView.saveEdit()">${ICONS.save} حفظ التعديل</button>
+          <button class="btn btn-cancel" onclick="SalePointsView.cancelEdit()">إلغاء</button>
+        </div>
+      </div>`;
+    this.recalcEdit();
+  },
+
+  cancelEdit(){
+    this.editing = null;
+    document.getElementById('spDetail').innerHTML='';
+    document.getElementById('spTable').style.display='';
+    document.getElementById('spBar').style.display='';
+  },
+
+  recalcEdit(){
+    let give=0, rem=0, amt=0, bad=false;
+    document.querySelectorAll('#spEditItems tr').forEach(tr=>{
+      const sold=num(tr.dataset.sold), old=num(tr.dataset.old), price=num(tr.dataset.price);
+      const avail=num(tr.dataset.avail), found=tr.dataset.found==='1';
+      const ng=num(tr.querySelector('.ed-give').value);
+      const delta=ng-old, r=ng-sold;
+      let msg='';
+      if(ng<sold) msg=`لا يمكن أن تقل الكمية عن المصروف (${sold})`;
+      else if(delta!==0 && !found) msg='المنتج غير موجود في المخزون';
+      else if(delta>avail) msg=`الكمية المتاحة في المخزون أقل (المتاح: ${avail})`;
+      if(msg) bad=true;
+      tr.querySelector('.item-note').textContent=msg;
+      tr.querySelector('.ed-rem').textContent=r;
+      tr.querySelector('.ed-total').innerHTML=`<b>${(r*price).toFixed(2)}</b>`;
+      give+=ng; rem+=r; amt+=r*price;
+    });
+    document.getElementById('edTotalGive').textContent=give;
+    document.getElementById('edTotalRem').textContent=rem;
+    document.getElementById('edTotalAmt').textContent=amt.toFixed(2);
+    const b=document.getElementById('spEditSave');
+    if(b){b.disabled=bad;b.style.opacity=bad?.55:1;}
+  },
+
+  async saveEdit(){
+    const s0=this.editing;
+    if(!s0 || !Auth.isManager()) return;
+    const newGives=[...document.querySelectorAll('#spEditItems .ed-give')].map(i=>num(i.value));
+
+    Loader.show('جارٍ حفظ التعديل...');
+    try{
+      // نقرأ أحدث نسخة من الشحنة (قد تكون تغيّرت بسبب فواتير)
+      const row = await Sheet.get('salepoints',s0.id);
+      if(!row){alert('الشحنة غير موجودة');return;}
+      const fresh = M.salep.from(row);
+      if(fresh.state==='مرجع'){alert('لا يمكن تعديل شحنة مرجعة');return;}
+      if(fresh.items.length!==newGives.length){alert('تغيّرت الشحنة، أعد فتح التعديل');return;}
+      const prods = await ProductsView.fetch();
+
+      const changes=[];
+      const items = fresh.items.map((it,i)=>{
+        const give=newGives[i], delta=give-it.give, qty=it.qty+delta;
+        if(give<=0 && qty<0 || qty<0) throw {custom:`لا يمكن أن تقل كمية "${it.name}" عن المصروف (${it.give-it.qty})`};
+        if(delta!==0){
+          const p=prods.find(x=>String(x.name).replace(/,/g,'،')===it.name);
+          if(!p) throw {custom:`المنتج "${it.name}" غير موجود في المخزون`};
+          if(delta>p.quantity) throw {custom:`الكمية المتاحة من "${it.name}" (${p.quantity}) أقل من الزيادة (${delta})`};
+          changes.push({p,delta});
+        }
+        return {...it,give,qty};
+      });
+      if(!changes.length){alert('لم يتم تغيير أي كمية');return;}
+
+      const totalQty = items.reduce((a,i)=>a+i.qty,0);
+      let state = fresh.state;
+      if(state==='مستلم' && totalQty<=0) state='نفاد';
+      else if(state==='نفاد' && totalQty>0) state='مستلم';
+
+      await Sheet.update('salepoints',s0.id,{
+        SeyoufSalPontQntyGive: items.map(i=>i.give).join(','),
+        SeyoufSalPontQny: items.map(i=>i.qty).join(','),
+        SeyoufSalPontSalTotalPurch: items.map(i=>i.purch*i.qty).join(','),
+        SeyoufSalPontAmount: items.map(i=>i.price*i.qty).join(','),
+        SeyoufSalPontTotalQnt: totalQty,
+        SeyoufSalPontTotal: items.reduce((a,i)=>a+i.price*i.qty,0),
+        SeyoufSalPontStat: state
+      });
+      // زيادة → ينقص من المنتج | نقصان → يرجع إلى المنتج
+      for(const c of changes){
+        await Sheet.adjust('products',c.p.id,{SeyoufProdQnty:-c.delta,SeyoufProdSpend:c.delta});
+      }
+      this.editing=null;
+      Loader.hide();
+      await this.render(document.getElementById('viewContainer'));
+      alert('تم تعديل الشحنة');
+      return;
+    }catch(e){
+      if(e && e.custom) alert(e.custom);   // أخطاء الخادم تُعرض تلقائياً من Api.call
+    }finally{
+      if(Loader.n>0) Loader.hide();
+    }
   },
 
 async showDetail(id){
