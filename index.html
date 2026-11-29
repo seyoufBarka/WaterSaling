@@ -2321,6 +2321,7 @@ if(cm){
     if(s.state==='مرجع'){alert('لا يمكن تعديل شحنة مرجعة');return;}
     try{ this.products = await ProductsView.fetch(); }catch(e){ return; }
     this.editing = s;
+    this.removed = [];
 
     document.getElementById('spTable').style.display='none';
     document.getElementById('spBar').style.display='none';
@@ -2328,7 +2329,7 @@ if(cm){
     const rows = s.items.map((it,i)=>{
       const sold = it.give - it.qty;
       const p = this.products.find(x=>String(x.name).replace(/,/g,'،')===it.name);
-      return `<tr data-sold="${sold}" data-old="${it.give}" data-price="${it.price}"
+      return `<tr data-name="${esc(it.name)}" data-sold="${sold}" data-old="${it.give}" data-price="${it.price}"
                   data-avail="${p?p.quantity:0}" data-found="${p?1:0}">
         <td>${esc(it.name)}<div class="item-note"></div>
             <div style="font-size:.72rem;color:var(--text-muted);">المتاح في المخزون: ${p?p.quantity:'—'}</div></td>
@@ -2337,6 +2338,9 @@ if(cm){
         <td><input type="number" class="ed-give" value="${it.give}" min="${sold}" oninput="SalePointsView.recalcEdit()"></td>
         <td class="ed-rem">${it.qty}</td>
         <td class="ed-total"><b>${it.total.toFixed(2)}</b></td>
+        <td>${sold===0
+          ? `<button class="btn btn-delete btn-sm" title="حذف المنتج من الشحنة" onclick="SalePointsView.removeEditRow(this)">${ICONS.trash}</button>`
+          : '—'}</td>
       </tr>`;
     }).join('');
 
@@ -2349,7 +2353,7 @@ if(cm){
         </p>
         <div class="table-card"><div class="table-wrapper">
           <table class="data-table" style="min-width:auto;">
-            <thead><tr><th>المنتج</th><th>السعر</th><th>المصروف</th><th>العدد الإجمالي (المعطى)</th><th>المتبقي</th><th>سعر البيع</th></tr></thead>
+           <thead><tr><th>المنتج</th><th>السعر</th><th>المصروف</th><th>العدد الإجمالي (المعطى)</th><th>المتبقي</th><th>سعر البيع</th><th>حذف</th></tr></thead>
             <tbody id="spEditItems">${rows}</tbody>
           </table>
         </div></div>
@@ -2368,9 +2372,22 @@ if(cm){
 
   cancelEdit(){
     this.editing = null;
+    this.removed = [];
     document.getElementById('spDetail').innerHTML='';
     document.getElementById('spTable').style.display='';
     document.getElementById('spBar').style.display='';
+  },
+
+    removeEditRow(btn){
+    const tr = btn.closest('tr');
+    if(document.querySelectorAll('#spEditItems tr').length<=1){
+      alert('لا يمكن حذف كل المنتجات، استخدم "إرجاع الشحنة"');
+      return;
+    }
+    if(!this.removed) this.removed=[];
+    this.removed.push(tr.dataset.name);
+    tr.remove();
+    this.recalcEdit();
   },
 
   recalcEdit(){
@@ -2397,34 +2414,51 @@ if(cm){
     if(b){b.disabled=bad;b.style.opacity=bad?.55:1;}
   },
 
-  async saveEdit(){
+    async saveEdit(){
     const s0=this.editing;
     if(!s0 || !Auth.isManager()) return;
-    const newGives=[...document.querySelectorAll('#spEditItems .ed-give')].map(i=>num(i.value));
+    const gives={};
+    document.querySelectorAll('#spEditItems tr').forEach(tr=>{
+      gives[tr.dataset.name]=num(tr.querySelector('.ed-give').value);
+    });
+    const removed=this.removed||[];
 
     Loader.show('جارٍ حفظ التعديل...');
     try{
-      // نقرأ أحدث نسخة من الشحنة (قد تكون تغيّرت بسبب فواتير)
       const row = await Sheet.get('salepoints',s0.id);
       if(!row){alert('الشحنة غير موجودة');return;}
       const fresh = M.salep.from(row);
       if(fresh.state==='مرجع'){alert('لا يمكن تعديل شحنة مرجعة');return;}
-      if(fresh.items.length!==newGives.length){alert('تغيّرت الشحنة، أعد فتح التعديل');return;}
       const prods = await ProductsView.fetch();
+      const findP = it=>prods.find(x=>String(x.name).replace(/,/g,'،')===it.name);
 
       const changes=[];
-      const items = fresh.items.map((it,i)=>{
-        const give=newGives[i], delta=give-it.give, qty=it.qty+delta;
-        if(give<=0 && qty<0 || qty<0) throw {custom:`لا يمكن أن تقل كمية "${it.name}" عن المصروف (${it.give-it.qty})`};
+      let removedAny=false;
+      const items=[];
+      fresh.items.forEach(it=>{
+        if(removed.includes(it.name)){
+          if(it.give!==it.qty) throw {custom:`لا يمكن حذف "${it.name}" لأنه صُرف منه في فواتير`};
+          removedAny=true;
+          if(it.give>0){
+            const p=findP(it);
+            if(!p) throw {custom:`المنتج "${it.name}" غير موجود في المخزون`};
+            changes.push({p,delta:-it.give});
+          }
+          return;
+        }
+        if(gives[it.name]===undefined) throw {custom:'تغيّرت الشحنة، أعد فتح التعديل'};
+        const give=gives[it.name], delta=give-it.give, qty=it.qty+delta;
+        if(qty<0) throw {custom:`لا يمكن أن تقل كمية "${it.name}" عن المصروف (${it.give-it.qty})`};
         if(delta!==0){
-          const p=prods.find(x=>String(x.name).replace(/,/g,'،')===it.name);
+          const p=findP(it);
           if(!p) throw {custom:`المنتج "${it.name}" غير موجود في المخزون`};
           if(delta>p.quantity) throw {custom:`الكمية المتاحة من "${it.name}" (${p.quantity}) أقل من الزيادة (${delta})`};
           changes.push({p,delta});
         }
-        return {...it,give,qty};
+        items.push({...it,give,qty});
       });
-      if(!changes.length){alert('لم يتم تغيير أي كمية');return;}
+      if(!items.length) throw {custom:'لا يمكن حذف كل المنتجات، استخدم "إرجاع الشحنة"'};
+      if(!changes.length && !removedAny){alert('لم يتم تغيير أي كمية');return;}
 
       const totalQty = items.reduce((a,i)=>a+i.qty,0);
       let state = fresh.state;
@@ -2432,7 +2466,10 @@ if(cm){
       else if(state==='نفاد' && totalQty>0) state='مستلم';
 
       await Sheet.update('salepoints',s0.id,{
+        SeyoufSalPontProd: items.map(i=>String(i.name).replace(/,/g,'،')).join(','),
         SeyoufSalPontQntyGive: items.map(i=>i.give).join(','),
+        SeyoufSalPontSalPurch: items.map(i=>i.purch).join(','),
+        SeyoufSalPontSalPrice: items.map(i=>i.price).join(','),
         SeyoufSalPontQny: items.map(i=>i.qty).join(','),
         SeyoufSalPontSalTotalPurch: items.map(i=>i.purch*i.qty).join(','),
         SeyoufSalPontAmount: items.map(i=>i.price*i.qty).join(','),
@@ -2440,17 +2477,17 @@ if(cm){
         SeyoufSalPontTotal: items.reduce((a,i)=>a+i.price*i.qty,0),
         SeyoufSalPontStat: state
       });
-      // زيادة → ينقص من المنتج | نقصان → يرجع إلى المنتج
+      // زيادة → ينقص من المنتج | نقصان أو حذف → يرجع إلى المنتج
       for(const c of changes){
         await Sheet.adjust('products',c.p.id,{SeyoufProdQnty:-c.delta,SeyoufProdSpend:c.delta});
       }
-      this.editing=null;
+      this.editing=null; this.removed=[];
       Loader.hide();
       await this.render(document.getElementById('viewContainer'));
       alert('تم تعديل الشحنة');
       return;
     }catch(e){
-      if(e && e.custom) alert(e.custom);   // أخطاء الخادم تُعرض تلقائياً من Api.call
+      if(e && e.custom) alert(e.custom);
     }finally{
       if(Loader.n>0) Loader.hide();
     }
