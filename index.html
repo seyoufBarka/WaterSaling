@@ -1158,10 +1158,12 @@ salep:{
       name:n,purch:num(pu[i]),price:num(pr[i]),qty:num(q[i]),total:num(am[i]),
       give: give[i]!==undefined ? num(give[i]) : num(q[i])   // للشحنات القديمة بدون عدد معطى
     }));
-    return {id:r.SeyoufSalPontID,number:r.SeyoufSalPontNO,date:r.SeyoufSalPontDate,userName:r.SeyoufSalPontUser,
+      return {id:r.SeyoufSalPontID,number:r.SeyoufSalPontNO,date:r.SeyoufSalPontDate,userName:r.SeyoufSalPontUser,
       userKind:r.SeyoufSalPontUserKind,userPhone:r.SeyoufSalPontUserPhone,
       items,totalGive:items.reduce((s,i)=>s+i.give,0),
-      totalQty:num(r.SeyoufSalPontTotalQnt),total:num(r.SeyoufSalPontTotal),state:r.SeyoufSalPontStat};
+      totalQty:num(r.SeyoufSalPontTotalQnt),total:num(r.SeyoufSalPontTotal),
+      spentTotal:items.reduce((s,i)=>s+i.price*(i.give-i.qty),0),
+      state:r.SeyoufSalPontStat};
   }
 },
   inv:{
@@ -2149,7 +2151,7 @@ if(cm){
       <td>${esc(s.userName)||'—'}</td>
       <td>${s.totalGive}</td>
       <td>${s.totalQty}</td>
-      <td><b>${s.total.toFixed(2)}</b></td>
+     <td><b>${s.spentTotal.toFixed(2)}</b></td>
       <td>${st}</td>
       ${cm?`<td>${act}</td>`:''}
     </tr>`;
@@ -2337,7 +2339,7 @@ if(cm){
         <td>${sold}</td>
         <td><input type="number" class="ed-give" value="${it.give}" min="${sold}" oninput="SalePointsView.recalcEdit()"></td>
         <td class="ed-rem">${it.qty}</td>
-        <td class="ed-total"><b>${it.total.toFixed(2)}</b></td>
+        <td class="ed-total"><b>${(it.price*sold).toFixed(2)}</b></td>
         <td>${sold===0
           ? `<button class="btn btn-delete btn-sm" title="حذف المنتج من الشحنة" onclick="SalePointsView.removeEditRow(this)">${ICONS.trash}</button>`
           : '—'}</td>
@@ -2404,8 +2406,8 @@ if(cm){
       if(msg) bad=true;
       tr.querySelector('.item-note').textContent=msg;
       tr.querySelector('.ed-rem').textContent=r;
-      tr.querySelector('.ed-total').innerHTML=`<b>${(r*price).toFixed(2)}</b>`;
-      give+=ng; rem+=r; amt+=r*price;
+      tr.querySelector('.ed-total').innerHTML=`<b>${(sold*price).toFixed(2)}</b>`;
+      give+=ng; rem+=r; amt+=sold*price;
     });
     document.getElementById('edTotalGive').textContent=give;
     document.getElementById('edTotalRem').textContent=rem;
@@ -2542,7 +2544,7 @@ itemsRows(s){
       <td>${it.price}</td>
       <td>${spent}</td>
       <td>${it.qty}</td>
-      <td><b>${it.total.toFixed(2)}</b></td>
+      <td><b>${(it.price*spent).toFixed(2)}</b></td>
     </tr>`;
   }).join('') || '<tr class="empty-row"><td colspan="6">لا توجد منتجات</td></tr>';
 },
@@ -2552,7 +2554,7 @@ totalsOf(s){
     give:   s.items.reduce((a,i)=>a+i.give,0),
     spent:  s.items.reduce((a,i)=>a+(i.give-i.qty),0),
     rem:    s.items.reduce((a,i)=>a+i.qty,0),
-    remAmt: s.items.reduce((a,i)=>a+i.total,0)
+    remAmt: s.items.reduce((a,i)=>a+i.price*(i.give-i.qty),0)
   };
 },
 
