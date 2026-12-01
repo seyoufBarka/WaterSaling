@@ -343,7 +343,7 @@ background-position:12px 55%,17px 55%;background-size:5px 5px;background-repeat:
 
 
 #spinnerOverlay{display:none;position:fixed;inset:0;z-index:10001;
-  background:transparent;pointer-events:none;
+  background:transparent;pointer-events:auto; 
   align-items:center;justify-content:center;flex-direction:column;gap:14px;}
 #spinnerOverlay.show{display:flex;}
 #spinnerOverlay .spinner{width:56px;height:56px;border-radius:50%;
@@ -4372,6 +4372,38 @@ const I18N = {
   set(l){ this.lang=l; try{localStorage.setItem(this.KEY,l);}catch(e){} this.apply(); },
   toggle(){ this.set(this.lang==='ar'?'en':'ar'); }
 };
+
+
+  /* =========================================================
+   Guard — منع تنفيذ العملية نفسها مرتين في نفس الوقت
+   ========================================================= */
+const Guard = {
+  busy:new Set(),
+  async run(key, fn){
+    if(this.busy.has(key)) return;      // العملية قيد التنفيذ: تجاهل الضغطة
+    this.busy.add(key);
+    try{ return await fn(); }
+    finally{ this.busy.delete(key); }
+  }
+};
+
+function guardMethods(obj, name, methods){
+  methods.forEach(m=>{
+    const orig = obj[m];
+    if(typeof orig !== 'function') return;
+    obj[m] = function(...args){
+      // المفتاح يشمل المعرف (id) إن وُجد، فلا تتعطل عمليات على سجلات مختلفة
+      const key = name+':'+m+':'+(typeof args[0]==='string' ? args[0] : '');
+      return Guard.run(key, ()=>orig.apply(obj, args));
+    };
+  });
+}
+
+guardMethods(UsersView,      'users',  ['saveNew','saveEdit','remove']);
+guardMethods(ProductsView,   'prod',   ['saveNew','saveEdit','remove','confirmStock']);
+guardMethods(SalePointsView, 'sp',     ['saveNew','saveEdit','returnShip','confirmReceive']);
+guardMethods(InvoicesView,   'inv',    ['cancelInvoice','remove']);
+guardMethods(InvoiceQuickPay,'qp',     ['save']);
 
 /* =========================================================
    Startup
