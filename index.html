@@ -3224,10 +3224,12 @@ async createNew(presetRep, presetShipId){
     this.recalc();
   },
 
-  
+   saving:false,
 
   async saveNew(){
+    if(this.saving) return;                       // منع الضغط المزدوج
     if(!this.curRep){alert('اختر المندوب');return;}
+
     const items = [];
     let overMsg = '';
     document.querySelectorAll('#invItemsBody tr').forEach(tr=>{
@@ -3237,40 +3239,76 @@ async createNew(presetRep, presetShipId){
       if(!p) return;
       const price=num(tr.querySelector('.item-price').value), qty=num(tr.querySelector('.item-qty').value);
       if(qty > p.quantity) overMsg = `الكمية المطلوبة من "${p.name}" (${qty}) تتجاوز المتاح (${p.quantity})`;
-    items.push({pid,name:String(p.name).replace(/,/g,'،'),price,qty,total:r2(price*qty),ship:p.shipNo||''});
+      items.push({pid,name:String(p.name).replace(/,/g,'،'),price,qty,total:r2(price*qty),ship:p.shipNo||''});
     });
     if(overMsg){alert(overMsg);return;}
     if(!items.length){alert('أضف منتجاً واحداً على الأقل');return;}
-       const seen = new Set();
+
+    const seen = new Set();
     for(const i of items){
       if(seen.has(i.pid)){alert(`المنتج "${i.name}" مكرر في الفاتورة، أضف كمية فقط`);return;}
       seen.add(i.pid);
     }
+
     const sub = r2(items.reduce((s,i)=>s+i.total,0));
     const disc = r2(num(document.getElementById('invDisc').value));
     const after = r2(Math.max(0,sub-disc));
     const paid = r2(num(document.getElementById('invPaid').value));
     const remaining = r2(after-paid);
     const state = remaining<=0?'مدفوع':(paid<=0?'غير مدفوع':'مدفوع جزئياً');
-    await SalePointsView.sell(this.curRep, items.map(i=>({name:i.name,qty:i.qty,ship:i.ship})));
-    await Sheet.add('invoices',{
-      SeyoufInvDate:todayStr(),
-      SeyoufInvUser:this.curRep,
-      SeyoufInvUserKind:this.repKind(),
-      SeyoufInvCustomer:document.getElementById('invCustomerName').value.trim()||'—',
-      SeyoufInvCusPhone:document.getElementById('invCustomerPhone').value.trim(),
-      SeyoufInvCusLocation:document.getElementById('invCustomerLocation').value.trim(),
-      SeyoufInvProds:items.map(i=>i.name).join(','),
-      SeyoufInvPrice:items.map(i=>i.price).join(','),
-      SeyoufInvQnt:items.map(i=>i.qty).join(','),
-      SeyoufInvAmount:items.map(i=>i.total).join(','),
-      SeyoufInvDisc:disc,SeyoufInvAfterDisc:after,SeyoufInvBalance:remaining,SeyoufInvAdvance:paid,
-      SeyoufInvState:state,
-      SeyoufInvPayWay:document.getElementById('invPayWay').value,
-      SeyoufInvSalePoin: items.map(i=>i.ship).join(',')
-    });
-    await this.render(document.getElementById('viewContainer'));
-    alert('تم حفظ الفاتورة');
+
+    // ===== تثبيت كل القيم قبل أي await =====
+    const rep      = this.curRep;
+    const kind     = this.repKind();
+    const custName = document.getElementById('invCustomerName').value.trim()||'—';
+    const custPhone= document.getElementById('invCustomerPhone').value.trim();
+    const custLoc  = document.getElementById('invCustomerLocation').value.trim();
+    const payWay   = document.getElementById('invPayWay').value;
+
+    // ===== القفل =====
+    this.saving = true;
+    const btn = document.querySelector('#invoiceDetail .btn-save');
+    if(btn){ btn.disabled = true; btn.style.opacity = .55; }
+
+    let sold = false;
+    try{
+      await SalePointsView.sell(rep, items.map(i=>({name:i.name,qty:i.qty,ship:i.ship})));
+      sold = true;
+
+      await Sheet.add('invoices',{
+        SeyoufInvDate:todayStr(),
+        SeyoufInvUser:rep,
+        SeyoufInvUserKind:kind,
+        SeyoufInvCustomer:custName,
+        SeyoufInvCusPhone:custPhone,
+        SeyoufInvCusLocation:custLoc,
+        SeyoufInvProds:items.map(i=>i.name).join(','),
+        SeyoufInvPrice:items.map(i=>i.price).join(','),
+        SeyoufInvQnt:items.map(i=>i.qty).join(','),
+        SeyoufInvAmount:items.map(i=>i.total).join(','),
+        SeyoufInvDisc:disc,
+        SeyoufInvAfterDisc:after,
+        SeyoufInvBalance:remaining,
+        SeyoufInvAdvance:paid,
+        SeyoufInvState:state,
+        SeyoufInvPayWay:payWay,
+        SeyoufInvSalePoin:items.map(i=>i.ship).join(',')
+      });
+
+      await this.render(document.getElementById('viewContainer'));
+      alert('تم حفظ الفاتورة');
+    }catch(e){
+      // فشل حفظ الفاتورة بعد خصم الكمية: أعد الكمية حتى لا تضيع
+      if(sold){
+        try{
+          await SalePointsView.sell(rep, items.map(i=>({name:i.name,qty:-i.qty,ship:i.ship})));
+        }catch(e2){}
+      }
+    }finally{
+      this.saving = false;
+      const b = document.querySelector('#invoiceDetail .btn-save');
+      if(b){ b.disabled = false; b.style.opacity = 1; }
+    }
   },
 
   async editInvoice(id){
@@ -3317,6 +3355,7 @@ inv.items.forEach((it,k)=>{
   },
 
   async updateInvoice(id, oldInv){
+    if(this.saving) return;
     const items = [];
     let overMsg = '';
     document.querySelectorAll('#invItemsBody tr').forEach(tr=>{
@@ -3326,44 +3365,80 @@ inv.items.forEach((it,k)=>{
       if(!p) return;
       const price=num(tr.querySelector('.item-price').value), qty=num(tr.querySelector('.item-qty').value);
       if(qty > p.quantity) overMsg = `الكمية المطلوبة من "${p.name}" (${qty}) تتجاوز المتاح (${p.quantity})`;
-     items.push({pid,name:String(p.name).replace(/,/g,'،'),price,qty,total:r2(price*qty),ship:p.shipNo||''});
+      items.push({pid,name:String(p.name).replace(/,/g,'،'),price,qty,total:r2(price*qty),ship:p.shipNo||''});
     });
     if(overMsg){alert(overMsg);return;}
     if(!items.length){alert('أضف منتجاً واحداً على الأقل');return;}
-       const seen = new Set();
+
+    const seen = new Set();
     for(const i of items){
       if(seen.has(i.pid)){alert(`المنتج "${i.name}" مكرر في الفاتورة، أضف كمية فقط`);return;}
       seen.add(i.pid);
     }
+
     const sub = r2(items.reduce((s,i)=>s+i.total,0));
     const disc = r2(num(document.getElementById('invDisc').value));
     const after = r2(Math.max(0,sub-disc));
     const paid = r2(num(document.getElementById('invPaid').value));
     const remaining = r2(after-paid);
     const state = remaining<=0?'مدفوع':(paid<=0?'غير مدفوع':'مدفوع جزئياً');
-   const olds = this.shipsOf(oldInv);
-await SalePointsView.sell(oldInv.userName, oldInv.items.map((i,k)=>({name:i.name,qty:-i.qty,ship:olds[k]})));
-try{
-  await SalePointsView.sell(this.curRep, items.map(i=>({name:i.name,qty:i.qty,ship:i.ship})));
-}catch(e){
-  await SalePointsView.sell(oldInv.userName, oldInv.items.map((i,k)=>({name:i.name,qty:i.qty,ship:olds[k]})));
-  return;
-}
-    await Sheet.update('invoices',id,{
-      SeyoufInvCustomer:document.getElementById('invCustomerName').value.trim()||'—',
-      SeyoufInvCusPhone:document.getElementById('invCustomerPhone').value.trim(),
-      SeyoufInvCusLocation:document.getElementById('invCustomerLocation').value.trim(),
-      SeyoufInvProds:items.map(i=>i.name).join(','),
-      SeyoufInvPrice:items.map(i=>i.price).join(','),
-      SeyoufInvQnt:items.map(i=>i.qty).join(','),
-      SeyoufInvAmount:items.map(i=>i.total).join(','),
-      SeyoufInvDisc:disc,SeyoufInvAfterDisc:after,SeyoufInvBalance:remaining,SeyoufInvAdvance:paid,
-      SeyoufInvState:state,
-      SeyoufInvPayWay:document.getElementById('invPayWay').value,
-      SeyoufInvSalePoin:items.map(i=>i.ship).join(',')
-    });
-    await this.render(document.getElementById('viewContainer'));
-    alert('تم تحديث الفاتورة');
+
+    // تثبيت القيم قبل أي await
+    const rep      = this.curRep || oldInv.userName;
+    const custName = document.getElementById('invCustomerName').value.trim()||'—';
+    const custPhone= document.getElementById('invCustomerPhone').value.trim();
+    const custLoc  = document.getElementById('invCustomerLocation').value.trim();
+    const payWay   = document.getElementById('invPayWay').value;
+    const olds = this.shipsOf(oldInv);
+
+    this.saving = true;
+    const btn = document.querySelector('#invoiceDetail .btn-save');
+    if(btn){ btn.disabled = true; btn.style.opacity = .55; }
+
+    try{
+      // إرجاع الكميات القديمة
+      await SalePointsView.sell(oldInv.userName, oldInv.items.map((i,k)=>({name:i.name,qty:-i.qty,ship:olds[k]})));
+      // خصم الكميات الجديدة
+      try{
+        await SalePointsView.sell(rep, items.map(i=>({name:i.name,qty:i.qty,ship:i.ship})));
+      }catch(e){
+        await SalePointsView.sell(oldInv.userName, oldInv.items.map((i,k)=>({name:i.name,qty:i.qty,ship:olds[k]})));
+        return;
+      }
+
+      try{
+        await Sheet.update('invoices',id,{
+          SeyoufInvCustomer:custName,
+          SeyoufInvCusPhone:custPhone,
+          SeyoufInvCusLocation:custLoc,
+          SeyoufInvProds:items.map(i=>i.name).join(','),
+          SeyoufInvPrice:items.map(i=>i.price).join(','),
+          SeyoufInvQnt:items.map(i=>i.qty).join(','),
+          SeyoufInvAmount:items.map(i=>i.total).join(','),
+          SeyoufInvDisc:disc,
+          SeyoufInvAfterDisc:after,
+          SeyoufInvBalance:remaining,
+          SeyoufInvAdvance:paid,
+          SeyoufInvState:state,
+          SeyoufInvPayWay:payWay,
+          SeyoufInvSalePoin:items.map(i=>i.ship).join(',')
+        });
+      }catch(e){
+        // فشل تحديث الفاتورة: ارجع للحالة القديمة بالكامل
+        try{
+          await SalePointsView.sell(rep, items.map(i=>({name:i.name,qty:-i.qty,ship:i.ship})));
+          await SalePointsView.sell(oldInv.userName, oldInv.items.map((i,k)=>({name:i.name,qty:i.qty,ship:olds[k]})));
+        }catch(e2){}
+        return;
+      }
+
+      await this.render(document.getElementById('viewContainer'));
+      alert('تم تحديث الفاتورة');
+    }finally{
+      this.saving = false;
+      const b = document.querySelector('#invoiceDetail .btn-save');
+      if(b){ b.disabled = false; b.style.opacity = 1; }
+    }
   },
 
  /* إلغاء الفاتورة: إرجاع الكميات إلى شحناتها وتبقى الفاتورة بحالة "ملغي" */
