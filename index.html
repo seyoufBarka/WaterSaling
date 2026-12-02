@@ -107,7 +107,7 @@ button{font-family:inherit;cursor:pointer;}
 .icon-card p{font-size:.95rem;font-weight:700;}
 
 /* ===== VIEW ===== */
-.view-container{padding:22px;max-width:1300px;margin:0 auto;margin-top:-5px;}
+.view-container{padding:22px;max-width:1300px;margin:0 auto;margin-top:12px;}
 .view-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;
   margin-bottom:2px;background:#fff;padding:12px 20px;border-radius:var(--radius);
   box-shadow:var(--shadow-sm);border:1px solid var(--border);}
@@ -343,7 +343,7 @@ background-position:12px 55%,17px 55%;background-size:5px 5px;background-repeat:
 
 
 #spinnerOverlay{display:none;position:fixed;inset:0;z-index:10001;
-  background:transparent;pointer-events:auto; 
+background:transparent;pointer-events:auto;
   align-items:center;justify-content:center;flex-direction:column;gap:14px;}
 #spinnerOverlay.show{display:flex;}
 #spinnerOverlay .spinner{width:56px;height:56px;border-radius:50%;
@@ -673,7 +673,7 @@ html[dir=ltr] .icon-card::before{transform-origin:left;}
 }
 .form-grid:has(#invFilterUser){
   grid-auto-flow:row;
-  grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr) minmax(0,1fr) !important;
+  grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,.9fr) !important;
 }
 .form-grid:has(#spFilterUser){
   grid-auto-flow:row;
@@ -802,7 +802,13 @@ html[dir=ltr] .icon-card::before{transform-origin:left;}
 .rep-kind-row select,
 .rep-kind-row input[type=search]{flex:1 1 auto;min-width:0;width:auto;}
 .rep-kind-row .btn{flex:0 0 auto;}
-
+#invFilterState{min-width:0;width:100%;max-width:100%;}
+@media (max-width:600px){
+  #invFilterState{padding:8px 4px;font-size:.7rem;text-overflow:ellipsis;}
+}
+@media (max-width:420px){
+  #invFilterState{padding:7px 2px;font-size:.62rem;}
+}
 
 /* ===== زر تثبيت التطبيق (أسفل النافذة) ===== */
 /* ===== زر تثبيت التطبيق (أسفل النافذة) ===== */
@@ -973,40 +979,6 @@ const Dialog = {
       setTimeout(()=>sel.focus(),30);
     });
   },
-
-
- askPayWay(msg){
-    return new Promise(res=>{
-      const ov=document.createElement('div');
-      ov.className='dlg-overlay';
-      ov.innerHTML=`
-        <div class="dlg-box" role="dialog" aria-modal="true">
-          <div class="dlg-icon ask">${this.ICON.ask}</div>
-          <div class="dlg-msg"></div>
-          <select id="dlgPayWay"
-            style="width:100%;padding:10px 12px;border:2px solid var(--border);border-radius:10px;font-family:inherit;margin-bottom:16px;background:#fff;">
-            <option value="">اختر طريقة الدفع</option>
-            ${PAY_WAYS.map(o=>`<option value="${o}">${o}</option>`).join('')}
-          </select>
-          <div class="dlg-actions">
-            <button class="btn btn-save dlg-ok">تأكيد</button>
-            <button class="btn btn-cancel dlg-cancel">إلغاء</button>
-          </div>
-        </div>`;
-      ov.querySelector('.dlg-msg').textContent=msg;
-      document.body.appendChild(ov);
-      const sel=ov.querySelector('#dlgPayWay');
-      const close=v=>{ov.remove();res(v);};
-      ov.querySelector('.dlg-ok').onclick=()=>{
-        const v=sel.value.trim();
-        if(!v){sel.style.borderColor='var(--danger)';sel.focus();return;}
-        close(v);
-      };
-      ov.querySelector('.dlg-cancel').onclick=()=>close(null);
-      setTimeout(()=>sel.focus(),30);
-    });
-  },
-
   _next(){
     if(this.busy || !this.queue.length) return;
     this.busy = true;
@@ -1433,14 +1405,11 @@ const headerTpl = (title,icon,actions='')=>`
    تعديل سريع للمدفوع والباقي للفاتورة (للمندوب البائع)
    ========================================================= */
 const InvoiceQuickPay = {
-  STATES:['مدفوع','مدفوع جزئياً','غير مدفوع','انتظار التأكيد'],
-  isAcc(){ return !!Auth.currentUser && Auth.currentUser.role==='accountant'; },
-
   build(inv){
     if(!inv || !inv.id) return '';
-    const id = inv.id, total = Number(inv.total)||0, mgr = Auth.isManager(), acc = this.isAcc();
+    const id = inv.id, total = Number(inv.total)||0;
 
-    // فاتورة ملغاة: عرض فقط
+   // فاتورة ملغاة: عرض فقط
     if(inv.state==='ملغي'){
       return `
       <div class="total-item"><span>المدفوع</span><span>${inv.paid.toFixed(2)}</span></div>
@@ -1449,17 +1418,7 @@ const InvoiceQuickPay = {
       <div class="total-item"><span>سبب الإلغاء</span><span class="qp-reason" style="color:var(--danger);">${esc(inv.resDel)||'—'}</span></div>`;
     }
 
-    // المندوب: عرض فقط (المدير والمحاسب فقط يغيّرون الحالة)
-    if(!mgr && !acc){
-      const stColor = inv.state==='انتظار التأكيد' ? 'color:var(--warning);' : '';
-      return `
-      <div class="total-item"><span>المدفوع</span><span>${inv.paid.toFixed(2)}</span></div>
-      <div class="total-item"><span>الباقي</span><span>${inv.remaining.toFixed(2)}</span></div>
-      <div class="total-item"><span>الحالة</span><span style="${stColor}">${esc(inv.state)||'—'}</span></div>
-      <div class="total-item"><span>طريقة الدفع</span><span>${esc(inv.payWay)||'—'}</span></div>`;
-    }
-
-    const inputs = `
+    return `
       <div class="total-item">
         <span>المدفوع</span>
         <input type="number" step="any" min="0" id="qpPaid_${id}" value="${inv.paid}"
@@ -1469,51 +1428,30 @@ const InvoiceQuickPay = {
         <span>الباقي</span>
         <input type="number" id="qpRemain_${id}" value="${inv.remaining}" readonly
           style="background:#f4f7fb;color:var(--text-muted);cursor:not-allowed;">
-      </div>`;
-    const saveBtn = `
+      </div>
+      <div class="total-item qp-btn">
+        <button class="btn btn-primary" onclick="InvoiceQuickPay.payFull('${id}',${total})">دفع كامل</button>
+      </div>
       <div class="total-item qp-btn">
         <button class="btn btn-save" onclick="InvoiceQuickPay.save('${id}',${total})">${ICONS.save} حفظ</button>
       </div>`;
-
-    // المدير والمحاسب: قائمة الحالة
-    if(mgr || acc){
-      return inputs + `
-      <div class="total-item">
-        <span>الحالة</span>
-        <select id="qpState_${id}" onchange="InvoiceQuickPay.onState('${id}',${total})"
-          style="width:100%;min-width:0;padding:6px 4px;border:2px solid var(--border);border-radius:8px;font-family:inherit;font-size:.85rem;">
-          ${this.STATES.map(s=>`<option value="${s}" ${inv.state===s?'selected':''}>${s}</option>`).join('')}
-        </select>
-      </div>` + saveBtn;
-    }
-
   },
 
   sync(id,total){
     const p=document.getElementById('qpPaid_'+id), r=document.getElementById('qpRemain_'+id);
     if(!p||!r) return;
     const paid = Math.max(0, parseFloat(p.value)||0);
-    const remain = Math.max(0, total-paid);
-    r.value = remain.toFixed(2);
-    const s=document.getElementById('qpState_'+id);   // المدير: تحديث الحالة تلقائياً (يمكنه تغييرها بعدها)
-    if(s) s.value = remain<=0.009 ? 'مدفوع' : (paid>0.009 ? 'مدفوع جزئياً' : 'غير مدفوع');
+    r.value = Math.max(0, total-paid).toFixed(2);
   },
 
-  onState(id,total){
-    const s=document.getElementById('qpState_'+id);
-    const p=document.getElementById('qpPaid_'+id), r=document.getElementById('qpRemain_'+id);
-    if(!s||!p||!r) return;
-    if(s.value==='مدفوع'){ p.value=Number(total).toFixed(2); r.value='0.00'; }
-    else if(s.value==='غير مدفوع'){ p.value='0'; r.value=Number(total).toFixed(2); }
-  },
 
   payFull(id,total){
     document.getElementById('qpPaid_'+id).value = Number(total).toFixed(2);
     document.getElementById('qpRemain_'+id).value = '0.00';
   },
 
-  async save(id,total){
-    const paid   = r2(Math.max(0, parseFloat(document.getElementById('qpPaid_'+id)?.value)||0));
+    async save(id,total){
+     const paid   = r2(Math.max(0, parseFloat(document.getElementById('qpPaid_'+id)?.value)||0));
     const remain = r2(Math.max(0, total-paid));
 
     if(paid > total + 0.01){
@@ -1522,16 +1460,7 @@ const InvoiceQuickPay = {
       if(!go) return;
     }
 
-    let state = remain<=0.009 ? 'مدفوع' : (paid>0.009 ? 'مدفوع جزئياً' : 'غير مدفوع');
-
-    // المدير: الحالة من القائمة مع التحقق من التطابق مع المبلغ
-    const sel = document.getElementById('qpState_'+id);
-    if(sel){
-      state = sel.value;
-      if(state==='مدفوع' && remain>0.009){alert('لا يمكن اختيار "مدفوع" والباقي أكبر من صفر');return;}
-      if(state==='غير مدفوع' && paid>0.009){alert('لا يمكن اختيار "غير مدفوع" والمدفوع أكبر من صفر');return;}
-      if(state==='مدفوع جزئياً' && (paid<=0.009 || remain<=0.009)){alert('"مدفوع جزئياً" يتطلب مبلغاً مدفوعاً أقل من الإجمالي وأكبر من صفر');return;}
-    }
+    const state = remain<=0.009 ? 'مدفوع' : (paid>0.009 ? 'مدفوع جزئياً' : 'غير مدفوع');
 
     try{
       Loader.show('جارٍ حفظ التعديل...');
@@ -2765,7 +2694,7 @@ App.views.salepoints = SalePointsView;
  const COMPANY_EN = 'Seyouf Water Trading';   // ← غيّره للاسم الإنجليزي الصحيح
 const COMPANY_REG = '1392897';
 const COMPANY_PHONE = '99047538';
-const STATE_EN = {'مدفوع':'Paid','غير مدفوع':'Unpaid','مدفوع جزئياً':'Partially Paid','انتظار التأكيد':'Awaiting Confirmation'};
+const STATE_EN = {'مدفوع':'Paid','غير مدفوع':'Unpaid','مدفوع جزئياً':'Partially Paid'};
 const PAY_EN = {'كاش':'Cash','فيزا':'Visa','تحويل':'Transfer','آجل':'Credit Account','أخرى':'Other'};
 const r2 = v => Math.round((Number(v)||0)*100)/100; 
 
@@ -2790,22 +2719,30 @@ const InvoicesView = {
 
   c.innerHTML = `
     ${headerTpl('الفواتير',ICONS.invoices,`<button class="btn btn-primary" onclick="InvoicesView.createNew()">${ICONS.plus}<span class="btn-label">فاتورة جديدة</span></button>`)}
-<div class="form-grid" style="margin-bottom:5px;grid-template-columns:${isRep?'1fr':'1.6fr 1fr 1fr'};">
-  <input id="invSearch" placeholder="بحث برقم الفاتورة أو الزبون أو الهاتف..." oninput="InvoicesView.applyFilters()">
-  ${isRep?'':`
-    <input id="invShipSearch" placeholder="رقم الشحنة..." oninput="InvoicesView.applyFilters()">
-    <select id="invFilterUser" onchange="InvoicesView.applyFilters()">
-      <option value="">الكل</option>
-      <option value="kind:مندوب محل">مندوب محل</option>
-      <option value="kind:مندوب شاحنة">مندوب شاحنة</option>
-      ${reps.map(u=>`<option value="user:${esc(u.name)}">${esc(u.name)}</option>`).join('')}
+<div class="form-grid" style="margin-bottom:5px;grid-template-columns:${isRep?'1.6fr 1fr':'1.4fr 1fr .9fr .9fr'};">
+    <input id="invSearch" placeholder="بحث برقم الفاتورة أو الزبون أو الهاتف..." oninput="InvoicesView.applyFilters()">
+    ${isRep?'':`<input id="invShipSearch" placeholder="رقم الشحنة..." oninput="InvoicesView.applyFilters()">`}
+    <select id="invFilterState" onchange="InvoicesView.applyFilters()">
+      <option value="">كل الحالات</option>
+      <option value="مدفوع">مدفوع</option>
+      <option value="مدفوع جزئياً">مدفوع جزئياً</option>
+      <option value="غير مدفوع">غير مدفوع</option>
+      <option value="انتظار التأكيد">انتظار التأكيد</option>
+      <option value="ملغي">ملغي</option>
     </select>
-  `}
-</div>
+    ${isRep?'':`
+      <select id="invFilterUser" onchange="InvoicesView.applyFilters()">
+        <option value="">الكل</option>
+        <option value="kind:مندوب محل">مندوب محل</option>
+        <option value="kind:مندوب شاحنة">مندوب شاحنة</option>
+        ${reps.map(u=>`<option value="user:${esc(u.name)}">${esc(u.name)}</option>`).join('')}
+      </select>
+    `}
+  </div>
     <div class="table-card"><div class="table-wrapper">
       <table class="data-table">
-        <thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>المستخدم</th><th>الزبون</th><th>الإجمالي</th><th>طريقة الدفع</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
-<tbody id="invoicesBody"><tr class="empty-row"><td colspan="8">جارٍ التحميل...</td></tr></tbody>
+        <thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>المستخدم</th><th>الزبون</th><th>الإجمالي</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
+        <tbody id="invoicesBody"><tr class="empty-row"><td colspan="7">جارٍ التحميل...</td></tr></tbody>
       </table>
     </div></div>
     <div id="invoiceDetail" class="invoice-detail"></div>`;
@@ -2838,6 +2775,7 @@ async applyFilters(){
 const rf = parseRepFilter(document.getElementById('invFilterUser')?.value);
 const filterUser = rf.user, filterKind = rf.kind;
 const shipQ = (document.getElementById('invShipSearch')?.value||'').trim().toLowerCase();
+const stateQ = (document.getElementById('invFilterState')?.value||'').trim();
 
   let list = (this.allRows || this.invoices || []).slice();
 
@@ -2855,6 +2793,9 @@ const shipQ = (document.getElementById('invShipSearch')?.value||'').trim().toLow
 if(shipQ){
   list = list.filter(x => String(x.salePoint||'').toLowerCase().includes(shipQ));
 }
+  if(stateQ){
+    list = list.filter(x => String(x.state||'') === stateQ);
+  }
   // فلتر المندوب
   if(filterUser){
     list = list.filter(x => String(x.userName||'') === filterUser);
@@ -2878,7 +2819,7 @@ renderRowsFiltered(list){
   const body = document.getElementById('invoicesBody');
   if(!body) return;
   if(!list.length){
-    body.innerHTML = `<tr class="empty-row"><td colspan="8">لا توجد فواتير</td></tr>`;
+    body.innerHTML = `<tr class="empty-row"><td colspan="7">لا توجد فواتير</td></tr>`;
     return;
   }
   const mgr = Auth.isManager();
@@ -2887,7 +2828,6 @@ renderRowsFiltered(list){
     const cancelled = inv.state==='ملغي';
     const own = Auth.isRep() && inv.userName===Auth.currentUser.name;
     const canEdit = (mgr||acc) && !cancelled;
-    // المندوب لا يستطيع إلغاء الفاتورة بعد إرسال تأكيد الدفع
    const canCancel = !cancelled && (mgr||acc||own);
     const canPurge = cancelled && mgr;
     const actions = (canEdit||canCancel||canPurge) ? `<td>
@@ -2897,13 +2837,11 @@ renderRowsFiltered(list){
     </td>` : '<td>—</td>';
     const st = cancelled
       ? `<span style="color:var(--danger);font-weight:700;" title="${esc(inv.resDel)}">ملغي</span>`
-      : (inv.state==='انتظار التأكيد'
-          ? `<span style="color:var(--warning);font-weight:700;">انتظار التأكيد</span>`
-          : (esc(inv.state)||'—'));
+      : (esc(inv.state)||'—');
     return `<tr${cancelled?' style="opacity:.75"':''}>
       <td><a href="#" onclick="InvoicesView.showDetail('${inv.id}');return false;" style="font-weight:700;">${esc(inv.number)}</a></td>
       <td>${esc(inv.date)}</td><td>${esc(inv.userName)||'—'}</td><td>${esc(inv.customerName)||'—'}</td>
-            <td><b>${inv.total.toFixed(2)}</b></td><td>${esc(inv.payWay)||'—'}</td><td>${st}</td>
+      <td><b>${inv.total.toFixed(2)}</b></td><td>${st}</td>
       ${actions}
     </tr>`;
   }).join('');
@@ -2949,7 +2887,6 @@ shipsOf(inv){
     this.refreshCustomers();
     this.curShip = null;
     this.products = [];
-    this.payConfirmed = null;
     document.getElementById('invItemsBody').innerHTML='';
     this.recalc();
 
@@ -3172,19 +3109,19 @@ async createNew(presetRep, presetShipId){
 
         </div>
 
-      <div class="inv-actions">
-        ${own
-          ? `<button class="btn btn-primary" onclick="InvoicesView.confirmPay()">تأكيد الدفع</button>`
-          : `<button class="btn btn-primary" onclick="InvoicesView.payFull()">دفع كامل</button>`}
+        <div class="inv-actions">
+            <button class="btn btn-primary" onclick="InvoicesView.payFull()">
+                دفع كامل
+            </button>
 
-        <button class="btn btn-save" onclick="InvoicesView.saveNew()">
-          ${ICONS.save} حفظ الفاتورة
-        </button>
+            <button class="btn btn-save" onclick="InvoicesView.saveNew()">
+                ${ICONS.save} حفظ الفاتورة
+            </button>
 
-        <button class="btn btn-cancel" onclick="InvoicesView.cancelNew()">
-          إلغاء
-        </button>
-      </div>
+            <button class="btn btn-cancel" onclick="InvoicesView.cancelNew()">
+                إلغاء
+            </button>
+        </div>
 
     </div>`;
 
@@ -3214,7 +3151,6 @@ async createNew(presetRep, presetShipId){
 
 
   cancelNew(){
-    this.payConfirmed = null;
     document.getElementById('invoiceDetail').innerHTML='';
     const tbl = document.querySelector('#invoicesBody')?.closest('.table-card');
     if(tbl) tbl.style.display='';
@@ -3288,9 +3224,7 @@ async createNew(presetRep, presetShipId){
       tr.querySelector('.item-total').innerHTML = `<b>${rt.toFixed(2)}</b>`;
       qty+=q; sub+=rt;
     });
-        const disc=num(document.getElementById('invDisc').value),after=Math.max(0,sub-disc);
-    if(this.payConfirmed) document.getElementById('invPaid').value = after.toFixed(2);
-    const paid=num(document.getElementById('invPaid').value);
+    const disc=num(document.getElementById('invDisc').value),after=Math.max(0,sub-disc),paid=num(document.getElementById('invPaid').value);
     document.getElementById('invTotalQty').textContent = qty;
     document.getElementById('invSubtotal').textContent = sub.toFixed(2);
     document.getElementById('invTotalAmount').textContent = after.toFixed(2);
@@ -3305,21 +3239,6 @@ async createNew(presetRep, presetShipId){
 
   payFull(){
     document.getElementById('invPaid').value = num(document.getElementById('invTotalAmount').textContent);
-    this.recalc();
-  },
-
-    /* المندوب: تأكيد الدفع الكامل مع اختيار طريقة الدفع (إلزامي) */
-  async confirmPay(){
-    const total = num(document.getElementById('invTotalAmount').textContent);
-    if(total<=0){alert('أضف منتجات أولاً');return;}
-    const way = await Dialog.askPayWay(
-      `تأكيد دفع كامل مبلغ الفاتورة (${total.toFixed(2)})؟\nاختر طريقة الدفع، وسيقوم المدير او المحاسب بتأكيدها`);
-    if(!way) return;
-    this.payConfirmed = {way};
-    document.getElementById('invPayWay').value = way;
-    const paid = document.getElementById('invPaid');
-    paid.readOnly = true;
-    paid.style.background = '#f4f7fb';
     this.recalc();
   },
 
@@ -3354,10 +3273,7 @@ async createNew(presetRep, presetShipId){
     const after = r2(Math.max(0,sub-disc));
     const paid = r2(num(document.getElementById('invPaid').value));
     const remaining = r2(after-paid);
-     const creatorIsRep = Auth.isRep() && !Auth.isManager() && !(Auth.currentUser && Auth.currentUser.role==='accountant');
-    const state = creatorIsRep
-      ? 'انتظار التأكيد'
-      : (remaining<=0?'مدفوع':(paid<=0?'غير مدفوع':'مدفوع جزئياً'));
+    const state = remaining<=0?'مدفوع':(paid<=0?'غير مدفوع':'مدفوع جزئياً');
 
     // ===== تثبيت كل القيم قبل أي await =====
     const rep      = this.curRep;
@@ -4357,7 +4273,7 @@ const I18N = {
     'إضافة شحنة':'Add Shipment',
     'أســـم المـنتج':'Product Name',
     'العدد الإجمالي (الشحنة)':'Total Qty (Shipment)',
-    'شحنة:':'Shipment:',
+    'شحنة:':'Shipment:','كل الحالات':'All statuses',
     'بعد التخفيض':'After discount',
     'سبب الإلغاء':'Cancellation reason',
     'الملغاة':'Cancelled',
@@ -4365,11 +4281,7 @@ const I18N = {
     'مسح الفلتر':'Clear filter',
     'نوع العملية':'Operation type',
     'لا يوجد تقرير':'No report',
-        'انتظار التأكيد':'Awaiting confirmation','تأكيد الدفع':'Confirm Payment',
-    'اختر طريقة الدفع':'Select payment method','طريقة الدفع':'Payment method',
-    'جارٍ إرسال التأكيد...':'Sending confirmation...',
-    'تم إرسال تأكيد الدفع، بانتظار التأكيد ':'Payment confirmation sent, awaiting For approval',
-    'الحالة':'Status',
+
     // رسائل وتنبيهات
     'جارٍ حفظ التعديل...':'Saving changes...',
     'تم حفظ التعديل بنجاح':'Changes saved successfully',
@@ -4479,8 +4391,7 @@ const I18N = {
   toggle(){ this.set(this.lang==='ar'?'en':'ar'); }
 };
 
-
-  /* =========================================================
+/* =========================================================
    Guard — منع تنفيذ العملية نفسها مرتين في نفس الوقت
    ========================================================= */
 const Guard = {
