@@ -107,7 +107,7 @@ button{font-family:inherit;cursor:pointer;}
 .icon-card p{font-size:.95rem;font-weight:700;}
 
 /* ===== VIEW ===== */
-.view-container{padding:22px;max-width:1300px;margin:0 auto;margin-top:12px;}
+.view-container{padding:22px;max-width:1300px;margin:0 auto;margin-top:-5px;}
 .view-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;
   margin-bottom:2px;background:#fff;padding:12px 20px;border-radius:var(--radius);
   box-shadow:var(--shadow-sm);border:1px solid var(--border);}
@@ -343,7 +343,7 @@ background-position:12px 55%,17px 55%;background-size:5px 5px;background-repeat:
 
 
 #spinnerOverlay{display:none;position:fixed;inset:0;z-index:10001;
-background:transparent;pointer-events:auto;
+  background:transparent;pointer-events:auto; 
   align-items:center;justify-content:center;flex-direction:column;gap:14px;}
 #spinnerOverlay.show{display:flex;}
 #spinnerOverlay .spinner{width:56px;height:56px;border-radius:50%;
@@ -673,7 +673,7 @@ html[dir=ltr] .icon-card::before{transform-origin:left;}
 }
 .form-grid:has(#invFilterUser){
   grid-auto-flow:row;
-  grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,.9fr) !important;
+  grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr) minmax(0,1fr) !important;
 }
 .form-grid:has(#spFilterUser){
   grid-auto-flow:row;
@@ -802,13 +802,6 @@ html[dir=ltr] .icon-card::before{transform-origin:left;}
 .rep-kind-row select,
 .rep-kind-row input[type=search]{flex:1 1 auto;min-width:0;width:auto;}
 .rep-kind-row .btn{flex:0 0 auto;}
-#invFilterState{min-width:0;width:100%;max-width:100%;}
-@media (max-width:600px){
-  #invFilterState{padding:8px 4px;font-size:.7rem;text-overflow:ellipsis;}
-}
-@media (max-width:420px){
-  #invFilterState{padding:7px 2px;font-size:.62rem;}
-}
 /* ===== اختيار نوع الطباعة ===== */
 .print-pick{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
 .pp-card{display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 10px;
@@ -993,6 +986,40 @@ const Dialog = {
       setTimeout(()=>sel.focus(),30);
     });
   },
+
+
+ askPayWay(msg){
+    return new Promise(res=>{
+      const ov=document.createElement('div');
+      ov.className='dlg-overlay';
+      ov.innerHTML=`
+        <div class="dlg-box" role="dialog" aria-modal="true">
+          <div class="dlg-icon ask">${this.ICON.ask}</div>
+          <div class="dlg-msg"></div>
+          <select id="dlgPayWay"
+            style="width:100%;padding:10px 12px;border:2px solid var(--border);border-radius:10px;font-family:inherit;margin-bottom:16px;background:#fff;">
+            <option value="">اختر طريقة الدفع</option>
+            ${PAY_WAYS.map(o=>`<option value="${o}">${o}</option>`).join('')}
+          </select>
+          <div class="dlg-actions">
+            <button class="btn btn-save dlg-ok">تأكيد</button>
+            <button class="btn btn-cancel dlg-cancel">إلغاء</button>
+          </div>
+        </div>`;
+      ov.querySelector('.dlg-msg').textContent=msg;
+      document.body.appendChild(ov);
+      const sel=ov.querySelector('#dlgPayWay');
+      const close=v=>{ov.remove();res(v);};
+      ov.querySelector('.dlg-ok').onclick=()=>{
+        const v=sel.value.trim();
+        if(!v){sel.style.borderColor='var(--danger)';sel.focus();return;}
+        close(v);
+      };
+      ov.querySelector('.dlg-cancel').onclick=()=>close(null);
+      setTimeout(()=>sel.focus(),30);
+    });
+  },
+
   _next(){
     if(this.busy || !this.queue.length) return;
     this.busy = true;
@@ -1419,11 +1446,14 @@ const headerTpl = (title,icon,actions='')=>`
    تعديل سريع للمدفوع والباقي للفاتورة (للمندوب البائع)
    ========================================================= */
 const InvoiceQuickPay = {
+  STATES:['مدفوع','مدفوع جزئياً','غير مدفوع','انتظار التأكيد'],
+  isAcc(){ return !!Auth.currentUser && Auth.currentUser.role==='accountant'; },
+
   build(inv){
     if(!inv || !inv.id) return '';
-    const id = inv.id, total = Number(inv.total)||0;
+    const id = inv.id, total = Number(inv.total)||0, mgr = Auth.isManager(), acc = this.isAcc();
 
-   // فاتورة ملغاة: عرض فقط
+    // فاتورة ملغاة: عرض فقط
     if(inv.state==='ملغي'){
       return `
       <div class="total-item"><span>المدفوع</span><span>${inv.paid.toFixed(2)}</span></div>
@@ -1432,7 +1462,17 @@ const InvoiceQuickPay = {
       <div class="total-item"><span>سبب الإلغاء</span><span class="qp-reason" style="color:var(--danger);">${esc(inv.resDel)||'—'}</span></div>`;
     }
 
-    return `
+    // المندوب: عرض فقط (المدير والمحاسب فقط يغيّرون الحالة)
+    if(!mgr && !acc){
+      const stColor = inv.state==='انتظار التأكيد' ? 'color:var(--warning);' : '';
+      return `
+      <div class="total-item"><span>المدفوع</span><span>${inv.paid.toFixed(2)}</span></div>
+      <div class="total-item"><span>الباقي</span><span>${inv.remaining.toFixed(2)}</span></div>
+      <div class="total-item"><span>الحالة</span><span style="${stColor}">${esc(inv.state)||'—'}</span></div>
+      <div class="total-item"><span>طريقة الدفع</span><span>${esc(inv.payWay)||'—'}</span></div>`;
+    }
+
+    const inputs = `
       <div class="total-item">
         <span>المدفوع</span>
         <input type="number" step="any" min="0" id="qpPaid_${id}" value="${inv.paid}"
@@ -1442,30 +1482,51 @@ const InvoiceQuickPay = {
         <span>الباقي</span>
         <input type="number" id="qpRemain_${id}" value="${inv.remaining}" readonly
           style="background:#f4f7fb;color:var(--text-muted);cursor:not-allowed;">
-      </div>
-      <div class="total-item qp-btn">
-        <button class="btn btn-primary" onclick="InvoiceQuickPay.payFull('${id}',${total})">دفع كامل</button>
-      </div>
+      </div>`;
+    const saveBtn = `
       <div class="total-item qp-btn">
         <button class="btn btn-save" onclick="InvoiceQuickPay.save('${id}',${total})">${ICONS.save} حفظ</button>
       </div>`;
+
+    // المدير والمحاسب: قائمة الحالة
+    if(mgr || acc){
+      return inputs + `
+      <div class="total-item">
+        <span>الحالة</span>
+        <select id="qpState_${id}" onchange="InvoiceQuickPay.onState('${id}',${total})"
+          style="width:100%;min-width:0;padding:6px 4px;border:2px solid var(--border);border-radius:8px;font-family:inherit;font-size:.85rem;">
+          ${this.STATES.map(s=>`<option value="${s}" ${inv.state===s?'selected':''}>${s}</option>`).join('')}
+        </select>
+      </div>` + saveBtn;
+    }
+
   },
 
   sync(id,total){
     const p=document.getElementById('qpPaid_'+id), r=document.getElementById('qpRemain_'+id);
     if(!p||!r) return;
     const paid = Math.max(0, parseFloat(p.value)||0);
-    r.value = Math.max(0, total-paid).toFixed(2);
+    const remain = Math.max(0, total-paid);
+    r.value = remain.toFixed(2);
+    const s=document.getElementById('qpState_'+id);   // المدير: تحديث الحالة تلقائياً (يمكنه تغييرها بعدها)
+    if(s) s.value = remain<=0.009 ? 'مدفوع' : (paid>0.009 ? 'مدفوع جزئياً' : 'غير مدفوع');
   },
 
+  onState(id,total){
+    const s=document.getElementById('qpState_'+id);
+    const p=document.getElementById('qpPaid_'+id), r=document.getElementById('qpRemain_'+id);
+    if(!s||!p||!r) return;
+    if(s.value==='مدفوع'){ p.value=Number(total).toFixed(2); r.value='0.00'; }
+    else if(s.value==='غير مدفوع'){ p.value='0'; r.value=Number(total).toFixed(2); }
+  },
 
   payFull(id,total){
     document.getElementById('qpPaid_'+id).value = Number(total).toFixed(2);
     document.getElementById('qpRemain_'+id).value = '0.00';
   },
 
-    async save(id,total){
-     const paid   = r2(Math.max(0, parseFloat(document.getElementById('qpPaid_'+id)?.value)||0));
+  async save(id,total){
+    const paid   = r2(Math.max(0, parseFloat(document.getElementById('qpPaid_'+id)?.value)||0));
     const remain = r2(Math.max(0, total-paid));
 
     if(paid > total + 0.01){
@@ -1474,7 +1535,16 @@ const InvoiceQuickPay = {
       if(!go) return;
     }
 
-    const state = remain<=0.009 ? 'مدفوع' : (paid>0.009 ? 'مدفوع جزئياً' : 'غير مدفوع');
+    let state = remain<=0.009 ? 'مدفوع' : (paid>0.009 ? 'مدفوع جزئياً' : 'غير مدفوع');
+
+    // المدير: الحالة من القائمة مع التحقق من التطابق مع المبلغ
+    const sel = document.getElementById('qpState_'+id);
+    if(sel){
+      state = sel.value;
+      if(state==='مدفوع' && remain>0.009){alert('لا يمكن اختيار "مدفوع" والباقي أكبر من صفر');return;}
+      if(state==='غير مدفوع' && paid>0.009){alert('لا يمكن اختيار "غير مدفوع" والمدفوع أكبر من صفر');return;}
+      if(state==='مدفوع جزئياً' && (paid<=0.009 || remain<=0.009)){alert('"مدفوع جزئياً" يتطلب مبلغاً مدفوعاً أقل من الإجمالي وأكبر من صفر');return;}
+    }
 
     try{
       Loader.show('جارٍ حفظ التعديل...');
@@ -2621,18 +2691,17 @@ buildPrintable(s){
         ${App.companyData.stamp ? `<img src="${App.companyData.stamp}" class="ip-stamp">` : '<div class="ip-sign-space"></div>'}
         <div class="ip-sign-label">ختم الشركة</div>
       </div>
-       ${Barcode.html(inv.number)}
     </div>
   </div>`;
 },
 
-async mountPrint(id, builder='buildPrintable'){
-  let inv = this.invoices.find(x=>x.id===id);
-  if(!inv){const r=await Sheet.get('invoices',id);if(!r)return null;inv=M.inv.from(r);}
+async mountPrint(id){
+  let s=this.list.find(x=>x.id===id);
+  if(!s){const r=await Sheet.get('salepoints',id);if(!r)return null;s=M.salep.from(r);}
   this.unmountPrint();
-  const host = document.createElement('div');
-  host.id = 'invPrintHost';
-  host.innerHTML = this[builder](inv);
+  const host=document.createElement('div');
+  host.id='spPrintHost';
+  host.innerHTML=this.buildPrintable(s);
   document.body.appendChild(host);
   await Promise.all([...host.querySelectorAll('img')].map(im=>
     im.complete ? 1 : new Promise(r=>{im.onload=im.onerror=r;})));
@@ -2709,12 +2778,18 @@ App.views.salepoints = SalePointsView;
  const COMPANY_EN = 'Seyouf Water Trading';   // ← غيّره للاسم الإنجليزي الصحيح
 const COMPANY_REG = '1392897';
 const COMPANY_PHONE = '99047538';
-const STATE_EN = {'مدفوع':'Paid','غير مدفوع':'Unpaid','مدفوع جزئياً':'Partially Paid'};
+const STATE_EN = {'مدفوع':'Paid','غير مدفوع':'Unpaid','مدفوع جزئياً':'Partially Paid','انتظار التأكيد':'Awaiting Confirmation'};
 const PAY_EN = {'كاش':'Cash','فيزا':'Visa','تحويل':'Transfer','آجل':'Credit Account','أخرى':'Other'};
 const r2 = v => Math.round((Number(v)||0)*100)/100; 
 
 
+/* =========================================================
+   ضع هذا الملف كاملاً مكان القسم القديم:
+   من  const Barcode  (جديد)  ثم  const ROLL_CSS (جديد)  ثم  const InvoicesView
+   (الثوابت COMPANY_EN / COMPANY_REG / COMPANY_PHONE / STATE_EN / PAY_EN / r2 تبقى قبله كما هي)
+   ========================================================= */
 
+/* Code128 (Subset B) بدون مكتبات خارجية */
 const Barcode = {
   P:['212222','222122','222221','121223','121322','131222','122213','122312','132212','221213',
      '221312','231212','112232','122132','122231','113222','123122','123221','223211','221132',
@@ -4583,12 +4658,12 @@ const I18N = {
     'فاتورة رقم:':'Invoice No.:','لا توجد منتجات':'No products',
     'إرسال PDF':'Send PDF','لا توجد شحنة':'No shipment',
     'البضاعة متوفرة':'The goods are available',
-    'إضافة شحنة':'Add Shipment','اختر نوع الطباعة':'Choose print type',
-    'طباعة عادية':'Standard print','إيصال دفع':'Payment receipt',
-    'طابعة حرارية 80mm':'80mm thermal printer',
+    'إضافة شحنة':'Add Shipment',
     'أســـم المـنتج':'Product Name',
     'العدد الإجمالي (الشحنة)':'Total Qty (Shipment)',
-    'شحنة:':'Shipment:','كل الحالات':'All statuses',
+    'شحنة:':'Shipment:','اختر نوع الطباعة':'Choose print type',
+'طباعة عادية':'Standard print',
+'طابعة حرارية 80mm':'80mm thermal printer',
     'بعد التخفيض':'After discount',
     'سبب الإلغاء':'Cancellation reason',
     'الملغاة':'Cancelled',
@@ -4596,7 +4671,11 @@ const I18N = {
     'مسح الفلتر':'Clear filter',
     'نوع العملية':'Operation type',
     'لا يوجد تقرير':'No report',
-
+        'انتظار التأكيد':'Awaiting confirmation','تأكيد الدفع':'Confirm Payment',
+    'اختر طريقة الدفع':'Select payment method','طريقة الدفع':'Payment method',
+    'جارٍ إرسال التأكيد...':'Sending confirmation...',
+    'تم إرسال تأكيد الدفع، بانتظار التأكيد ':'Payment confirmation sent, awaiting For approval',
+    'الحالة':'Status',
     // رسائل وتنبيهات
     'جارٍ حفظ التعديل...':'Saving changes...',
     'تم حفظ التعديل بنجاح':'Changes saved successfully',
@@ -4706,7 +4785,8 @@ const I18N = {
   toggle(){ this.set(this.lang==='ar'?'en':'ar'); }
 };
 
-/* =========================================================
+
+  /* =========================================================
    Guard — منع تنفيذ العملية نفسها مرتين في نفس الوقت
    ========================================================= */
 const Guard = {
