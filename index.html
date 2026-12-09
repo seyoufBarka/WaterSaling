@@ -809,6 +809,20 @@ html[dir=ltr] .icon-card::before{transform-origin:left;}
 @media (max-width:420px){
   #invFilterState{padding:7px 2px;font-size:.62rem;}
 }
+/* ===== اختيار نوع الطباعة ===== */
+.print-pick{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.pp-card{display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 10px;
+  border:2px solid var(--border);border-radius:14px;background:#f9fbfe;color:var(--text);
+  font-weight:800;font-size:.95rem;transition:.2s;font-family:inherit;}
+.pp-card svg{width:42px;height:42px;color:var(--primary);}
+.pp-card small{font-weight:600;font-size:.72rem;color:var(--text-muted);}
+.pp-card:hover{border-color:var(--primary);background:var(--primary-light);transform:translateY(-2px);}
+/* ===== باركود الفاتورة (A4) ===== */
+.bc{text-align:center;margin-top:18px;page-break-inside:avoid;}
+.bc img{width:300px;height:60px;max-width:100%;}
+.bc .bct{font-size:.9rem;letter-spacing:3px;font-weight:700;color:#111;}
+
+
 
 /* ===== زر تثبيت التطبيق (أسفل النافذة) ===== */
 /* ===== زر تثبيت التطبيق (أسفل النافذة) ===== */
@@ -2607,17 +2621,18 @@ buildPrintable(s){
         ${App.companyData.stamp ? `<img src="${App.companyData.stamp}" class="ip-stamp">` : '<div class="ip-sign-space"></div>'}
         <div class="ip-sign-label">ختم الشركة</div>
       </div>
+       ${Barcode.html(inv.number)}
     </div>
   </div>`;
 },
 
-async mountPrint(id){
-  let s=this.list.find(x=>x.id===id);
-  if(!s){const r=await Sheet.get('salepoints',id);if(!r)return null;s=M.salep.from(r);}
+async mountPrint(id, builder='buildPrintable'){
+  let inv = this.invoices.find(x=>x.id===id);
+  if(!inv){const r=await Sheet.get('invoices',id);if(!r)return null;inv=M.inv.from(r);}
   this.unmountPrint();
-  const host=document.createElement('div');
-  host.id='spPrintHost';
-  host.innerHTML=this.buildPrintable(s);
+  const host = document.createElement('div');
+  host.id = 'invPrintHost';
+  host.innerHTML = this[builder](inv);
   document.body.appendChild(host);
   await Promise.all([...host.querySelectorAll('img')].map(im=>
     im.complete ? 1 : new Promise(r=>{im.onload=im.onerror=r;})));
@@ -2699,159 +2714,234 @@ const PAY_EN = {'كاش':'Cash','فيزا':'Visa','تحويل':'Transfer','آج�
 const r2 = v => Math.round((Number(v)||0)*100)/100; 
 
 
+
+const Barcode = {
+  P:['212222','222122','222221','121223','121322','131222','122213','122312','132212','221213',
+     '221312','231212','112232','122132','122231','113222','123122','123221','223211','221132',
+     '221231','213212','223112','312131','311222','321122','321221','312212','322112','322211',
+     '212123','212321','232121','111323','131123','131321','112313','132113','132311','211313',
+     '231113','231311','112133','112331','132131','113123','113321','133121','313121','211331',
+     '231131','213113','213311','213131','311123','311321','331121','312113','312311','332111',
+     '314111','221411','431111','111224','111422','121124','121421','141122','141221','112214',
+     '112412','122114','122411','142112','142211','241211','221114','413111','241112','134111',
+     '111242','121142','121241','114212','124112','124211','411212','421112','421211','212141',
+     '214121','412121','111143','111341','131141','114113','114311','411113','411311','113141',
+     '114131','311141','411131','211412','211214','211232','2331112'],
+  uri(text){
+    const s = String(text||'').replace(/[^\x20-\x7E]/g,'');
+    if(!s) return '';
+    const codes = [104];
+    for(const ch of s) codes.push(ch.charCodeAt(0)-32);
+    let sum = 104;
+    for(let i=1;i<codes.length;i++) sum += codes[i]*i;
+    codes.push(sum%103, 106);
+    let x = 10, bars = '';
+    codes.forEach(c=>{
+      const p = this.P[c];
+      for(let i=0;i<p.length;i++){
+        const w = +p[i];
+        if(i%2===0) bars += `<rect x="${x}" y="0" width="${w}" height="50" fill="#000"/>`;
+        x += w;
+      }
+    });
+    const W = x+10;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} 50" preserveAspectRatio="none" shape-rendering="crispEdges" width="${W}" height="50"><rect width="${W}" height="50" fill="#fff"/>${bars}</svg>`;
+    return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+  },
+  html(text){
+    const u = this.uri(text);
+    return u ? `<div class="bc"><img src="${u}" alt=""><div class="bct">${esc(text)}</div></div>` : '';
+  }
+};
+
+/* CSS ورقة Roll (مشترك بين الفاتورة والإيصال) */
+const ROLL_CSS = `
+@page{size:80mm auto;margin:0;}
+*{box-sizing:border-box;font-family:'Cairo',Arial,sans-serif;color:#000;
+  -webkit-print-color-adjust:exact;print-color-adjust:exact;}
+html,body{margin:0;padding:0;background:#fff;}
+body{width:72mm;margin:0 auto;padding:3mm 0 6mm;font-size:12px;line-height:1.5;direction:ltr;}
+.c{text-align:center;}
+.logo{max-width:34mm;max-height:22mm;object-fit:contain;filter:grayscale(1);}
+.stampimg{max-width:30mm;max-height:30mm;object-fit:contain;}
+.cn-ar{font-size:16px;font-weight:800;line-height:1.3;}
+.cn-en{font-size:12px;font-weight:600;}
+.small{font-size:11px;}
+.title{font-size:15px;font-weight:800;letter-spacing:3px;margin:4px 0;}
+.hr{border:none;border-top:1px dashed #000;margin:5px 0;}
+.hr.solid{border-top:1px solid #000;}
+.meta div{display:flex;justify-content:space-between;gap:6px;}
+.meta b{text-align:right;}
+.it{padding:3px 0;border-bottom:1px dotted #777;page-break-inside:avoid;}
+.it .nm{font-weight:700;}
+.it .ln{display:flex;justify-content:space-between;}
+.r{display:flex;justify-content:space-between;padding:1px 0;}
+.r.s{font-weight:800;font-size:13px;border-top:1px solid #000;margin-top:2px;padding-top:3px;}
+.sig{display:flex;justify-content:space-between;align-items:flex-end;gap:6px;margin-top:8px;}
+.sig>div{flex:1;text-align:center;font-size:10px;}
+.sig .sp{height:22mm;display:flex;align-items:flex-end;justify-content:center;}
+.sig .ln2{border-top:1px solid #000;padding-top:2px;}
+.bc{text-align:center;margin-top:8px;page-break-inside:avoid;}
+.bc img{width:62mm;height:13mm;}
+.bc .bct{font-size:11px;letter-spacing:2px;font-weight:700;}
+.foot{margin-top:8px;font-weight:700;}
+`;
+
 const InvoicesView = {
   invoices:[], products:[], reps:[], shipments:[], curRep:'', curShip:null, openId:null,
- allRows:[],               // ← جديد: كل الفواتير المجلوبة
-  kindByUserCache:null,     // ← جديد: خريطة اسم المندوب → نوعه
- async render(c){
-  this.openId = null;
-  this.curRep = '';
-  this.curShip = null;
-  this.shipments = [];
+  allRows:[],               // كل الفواتير المجلوبة
+  kindByUserCache:null,     // خريطة اسم المندوب → نوعه
 
-  // جلب المندوبين (المستخدمون الذين لديهم نوع مندوب) — للفلتر
-  let reps = [];
-  try{
-    reps = (await Sheet.list('users')).map(M.user.from).filter(u => u.repType);
-  }catch(e){ reps = []; }
+  async render(c){
+    this.openId = null;
+    this.curRep = '';
+    this.curShip = null;
+    this.shipments = [];
 
-  const isRep = Auth.isRep();
+    // جلب المندوبين (المستخدمون الذين لديهم نوع مندوب) — للفلتر
+    let reps = [];
+    try{
+      reps = (await Sheet.list('users')).map(M.user.from).filter(u => u.repType);
+    }catch(e){ reps = []; }
 
-  c.innerHTML = `
-    ${headerTpl('الفواتير',ICONS.invoices,`<button class="btn btn-primary" onclick="InvoicesView.createNew()">${ICONS.plus}<span class="btn-label">فاتورة جديدة</span></button>`)}
-<div class="form-grid" style="margin-bottom:5px;grid-template-columns:${isRep?'1.6fr 1fr':'1.4fr 1fr .9fr .9fr'};">
-    <input id="invSearch" placeholder="بحث برقم الفاتورة أو الزبون أو الهاتف..." oninput="InvoicesView.applyFilters()">
-    ${isRep?'':`<input id="invShipSearch" placeholder="رقم الشحنة..." oninput="InvoicesView.applyFilters()">`}
-    <select id="invFilterState" onchange="InvoicesView.applyFilters()">
-      <option value="">كل الحالات</option>
-      <option value="مدفوع">مدفوع</option>
-      <option value="مدفوع جزئياً">مدفوع جزئياً</option>
-      <option value="غير مدفوع">غير مدفوع</option>
-      <option value="انتظار التأكيد">انتظار التأكيد</option>
-      <option value="ملغي">ملغي</option>
-    </select>
-    ${isRep?'':`
-      <select id="invFilterUser" onchange="InvoicesView.applyFilters()">
-        <option value="">الكل</option>
-        <option value="kind:مندوب محل">مندوب محل</option>
-        <option value="kind:مندوب شاحنة">مندوب شاحنة</option>
-        ${reps.map(u=>`<option value="user:${esc(u.name)}">${esc(u.name)}</option>`).join('')}
+    const isRep = Auth.isRep();
+
+    c.innerHTML = `
+      ${headerTpl('الفواتير',ICONS.invoices,`<button class="btn btn-primary" onclick="InvoicesView.createNew()">${ICONS.plus}<span class="btn-label">فاتورة جديدة</span></button>`)}
+  <div class="form-grid" style="margin-bottom:5px;grid-template-columns:${isRep?'1.6fr 1fr':'1.4fr 1fr .9fr .9fr'};">
+      <input id="invSearch" placeholder="بحث برقم الفاتورة أو الزبون أو الهاتف..." oninput="InvoicesView.applyFilters()">
+      ${isRep?'':`<input id="invShipSearch" placeholder="رقم الشحنة..." oninput="InvoicesView.applyFilters()">`}
+      <select id="invFilterState" onchange="InvoicesView.applyFilters()">
+        <option value="">كل الحالات</option>
+        <option value="مدفوع">مدفوع</option>
+        <option value="مدفوع جزئياً">مدفوع جزئياً</option>
+        <option value="غير مدفوع">غير مدفوع</option>
+        <option value="انتظار التأكيد">انتظار التأكيد</option>
+        <option value="ملغي">ملغي</option>
       </select>
-    `}
-  </div>
-    <div class="table-card"><div class="table-wrapper">
-      <table class="data-table">
-        <thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>المستخدم</th><th>الزبون</th><th>الإجمالي</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
-        <tbody id="invoicesBody"><tr class="empty-row"><td colspan="7">جارٍ التحميل...</td></tr></tbody>
-      </table>
-    </div></div>
-    <div id="invoiceDetail" class="invoice-detail"></div>`;
-  await this.load();
-},
+      ${isRep?'':`
+        <select id="invFilterUser" onchange="InvoicesView.applyFilters()">
+          <option value="">الكل</option>
+          <option value="kind:مندوب محل">مندوب محل</option>
+          <option value="kind:مندوب شاحنة">مندوب شاحنة</option>
+          ${reps.map(u=>`<option value="user:${esc(u.name)}">${esc(u.name)}</option>`).join('')}
+        </select>
+      `}
+    </div>
+      <div class="table-card"><div class="table-wrapper">
+        <table class="data-table">
+          <thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>المستخدم</th><th>الزبون</th><th>الإجمالي</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
+          <tbody id="invoicesBody"><tr class="empty-row"><td colspan="7">جارٍ التحميل...</td></tr></tbody>
+        </table>
+      </div></div>
+      <div id="invoiceDetail" class="invoice-detail"></div>`;
+    await this.load();
+  },
 
- // جلب البيانات مرة واحدة من الخادم (بدون بحث/فلترة)
-async load(){
-  this.allRows = [];   // نخزن كل الفواتير المجلوبة
-  let rows;
-  try{
-    if(Auth.isRep()){
-      rows = await Sheet.search('invoices',{
-        match:{ SeyoufInvUser: Auth.currentUser.name },
-        limit: 2000
-      });
-    }else{
-      rows = await Sheet.list('invoices',{order:'desc',limit:2000});
+  // جلب البيانات مرة واحدة من الخادم (بدون بحث/فلترة)
+  async load(){
+    this.allRows = [];
+    let rows;
+    try{
+      if(Auth.isRep()){
+        rows = await Sheet.search('invoices',{
+          match:{ SeyoufInvUser: Auth.currentUser.name },
+          limit: 2000
+        });
+      }else{
+        rows = await Sheet.list('invoices',{order:'desc',limit:2000});
+      }
+    }catch(e){ rows = []; }
+
+    this.invoices = rows.map(M.inv.from);
+    this.allRows = this.invoices.slice();
+    await this.applyFilters();
+  },
+
+  // تطبيق البحث النصي + الفلاتر محلياً ثم رسم الجدول
+  async applyFilters(){
+    const q = (document.getElementById('invSearch')?.value||'').trim().toLowerCase();
+    const rf = parseRepFilter(document.getElementById('invFilterUser')?.value);
+    const filterUser = rf.user, filterKind = rf.kind;
+    const shipQ = (document.getElementById('invShipSearch')?.value||'').trim().toLowerCase();
+    const stateQ = (document.getElementById('invFilterState')?.value||'').trim();
+
+    let list = (this.allRows || this.invoices || []).slice();
+
+    // بحث نصي: رقم الفاتورة / الزبون / الهاتف / الموقع / المستخدم / التاريخ
+    if(q){
+      list = list.filter(x =>
+        String(x.number||'').toLowerCase().includes(q) ||
+        String(x.customerName||'').toLowerCase().includes(q) ||
+        String(x.customerPhone||'').toLowerCase().includes(q) ||
+        String(x.customerLocation||'').toLowerCase().includes(q) ||
+        String(x.userName||'').toLowerCase().includes(q) ||
+        String(x.date||'').toLowerCase().includes(q)
+      );
     }
-  }catch(e){ rows = []; }
-
-  this.invoices = rows.map(M.inv.from);
-  this.allRows = this.invoices.slice();
-  await this.applyFilters();
-},
-
-// تطبيق البحث النصي + الفلاتر محلياً ثم رسم الجدول
-async applyFilters(){
-  const q = (document.getElementById('invSearch')?.value||'').trim().toLowerCase();
-const rf = parseRepFilter(document.getElementById('invFilterUser')?.value);
-const filterUser = rf.user, filterKind = rf.kind;
-const shipQ = (document.getElementById('invShipSearch')?.value||'').trim().toLowerCase();
-const stateQ = (document.getElementById('invFilterState')?.value||'').trim();
-
-  let list = (this.allRows || this.invoices || []).slice();
-
-  // بحث نصي: رقم الفاتورة / الزبون / الهاتف / الموقع / المستخدم / التاريخ
-  if(q){
-    list = list.filter(x =>
-      String(x.number||'').toLowerCase().includes(q) ||
-      String(x.customerName||'').toLowerCase().includes(q) ||
-      String(x.customerPhone||'').toLowerCase().includes(q) ||
-      String(x.customerLocation||'').toLowerCase().includes(q) ||
-      String(x.userName||'').toLowerCase().includes(q) ||
-      String(x.date||'').toLowerCase().includes(q)
-    );
-  }
-if(shipQ){
-  list = list.filter(x => String(x.salePoint||'').toLowerCase().includes(shipQ));
-}
-  if(stateQ){
-    list = list.filter(x => String(x.state||'') === stateQ);
-  }
-  // فلتر المندوب
-  if(filterUser){
-    list = list.filter(x => String(x.userName||'') === filterUser);
-  }
-
-  // فلتر النوع — يحتاج خريطة اسم المندوب → نوعه
-  if(filterKind && !Auth.isRep()){
-    if(!this.kindByUserCache){
-      let reps = [];
-      try{ reps = (await Sheet.list('users')).map(M.user.from); }catch(e){ reps = []; }
-      this.kindByUserCache = {};
-      reps.forEach(u => { this.kindByUserCache[u.name] = KIND_LABEL[u.repType||''] || ''; });
+    if(shipQ){
+      list = list.filter(x => String(x.salePoint||'').toLowerCase().includes(shipQ));
     }
-    list = list.filter(x => this.kindByUserCache[x.userName] === filterKind);
-  }
+    if(stateQ){
+      list = list.filter(x => String(x.state||'') === stateQ);
+    }
+    // فلتر المندوب
+    if(filterUser){
+      list = list.filter(x => String(x.userName||'') === filterUser);
+    }
 
-  this.renderRowsFiltered(list);
-},
+    // فلتر النوع — يحتاج خريطة اسم المندوب → نوعه
+    if(filterKind && !Auth.isRep()){
+      if(!this.kindByUserCache){
+        let reps = [];
+        try{ reps = (await Sheet.list('users')).map(M.user.from); }catch(e){ reps = []; }
+        this.kindByUserCache = {};
+        reps.forEach(u => { this.kindByUserCache[u.name] = KIND_LABEL[u.repType||''] || ''; });
+      }
+      list = list.filter(x => this.kindByUserCache[x.userName] === filterKind);
+    }
 
-renderRowsFiltered(list){
-  const body = document.getElementById('invoicesBody');
-  if(!body) return;
-  if(!list.length){
-    body.innerHTML = `<tr class="empty-row"><td colspan="7">لا توجد فواتير</td></tr>`;
-    return;
-  }
-  const mgr = Auth.isManager();
-  const acc = Auth.currentUser && Auth.currentUser.role==='accountant';
-  body.innerHTML = list.map(inv=>{
-    const cancelled = inv.state==='ملغي';
-    const own = Auth.isRep() && inv.userName===Auth.currentUser.name;
-    const canEdit = (mgr||acc) && !cancelled;
-   const canCancel = !cancelled && (mgr||acc||own);
-    const canPurge = cancelled && mgr;
-    const actions = (canEdit||canCancel||canPurge) ? `<td>
-      ${canEdit?`<button class="btn btn-edit btn-sm" onclick="InvoicesView.editInvoice('${inv.id}')">${ICONS.edit}</button>`:''}
-      ${canCancel?`<button class="btn btn-delete btn-sm" onclick="InvoicesView.cancelInvoice('${inv.id}')">${ICONS.trash}</button>`:''}
-      ${canPurge?`<button class="btn btn-delete btn-sm" title="حذف نهائي" onclick="InvoicesView.remove('${inv.id}')">${ICONS.trash}</button>`:''}
-    </td>` : '<td>—</td>';
-    const st = cancelled
-      ? `<span style="color:var(--danger);font-weight:700;" title="${esc(inv.resDel)}">ملغي</span>`
-      : (esc(inv.state)||'—');
-    return `<tr${cancelled?' style="opacity:.75"':''}>
-      <td><a href="#" onclick="InvoicesView.showDetail('${inv.id}');return false;" style="font-weight:700;">${esc(inv.number)}</a></td>
-      <td>${esc(inv.date)}</td><td>${esc(inv.userName)||'—'}</td><td>${esc(inv.customerName)||'—'}</td>
-      <td><b>${inv.total.toFixed(2)}</b></td><td>${st}</td>
-      ${actions}
-    </tr>`;
-  }).join('');
-},
+    this.renderRowsFiltered(list);
+  },
 
-/* أرقام الشحنات لكل منتج بنفس ترتيب المنتجات */
-shipsOf(inv){
-  const l = splitList(inv.salePoint);
-  return inv.items.map((_,i)=> l.length===1 ? l[0] : (l[i]||''));
-},
+  renderRowsFiltered(list){
+    const body = document.getElementById('invoicesBody');
+    if(!body) return;
+    if(!list.length){
+      body.innerHTML = `<tr class="empty-row"><td colspan="7">لا توجد فواتير</td></tr>`;
+      return;
+    }
+    const mgr = Auth.isManager();
+    const acc = Auth.currentUser && Auth.currentUser.role==='accountant';
+    body.innerHTML = list.map(inv=>{
+      const cancelled = inv.state==='ملغي';
+      const own = Auth.isRep() && inv.userName===Auth.currentUser.name;
+      const canEdit = (mgr||acc) && !cancelled;
+      const canCancel = !cancelled && (mgr||acc||own);
+      const canPurge = cancelled && mgr;
+      const actions = (canEdit||canCancel||canPurge) ? `<td>
+        ${canEdit?`<button class="btn btn-edit btn-sm" onclick="InvoicesView.editInvoice('${inv.id}')">${ICONS.edit}</button>`:''}
+        ${canCancel?`<button class="btn btn-delete btn-sm" onclick="InvoicesView.cancelInvoice('${inv.id}')">${ICONS.trash}</button>`:''}
+        ${canPurge?`<button class="btn btn-delete btn-sm" title="حذف نهائي" onclick="InvoicesView.remove('${inv.id}')">${ICONS.trash}</button>`:''}
+      </td>` : '<td>—</td>';
+      const st = cancelled
+        ? `<span style="color:var(--danger);font-weight:700;" title="${esc(inv.resDel)}">ملغي</span>`
+        : (esc(inv.state)||'—');
+      return `<tr${cancelled?' style="opacity:.75"':''}>
+        <td><a href="#" onclick="InvoicesView.showDetail('${inv.id}');return false;" style="font-weight:700;">${esc(inv.number)}</a></td>
+        <td>${esc(inv.date)}</td><td>${esc(inv.userName)||'—'}</td><td>${esc(inv.customerName)||'—'}</td>
+        <td><b>${inv.total.toFixed(2)}</b></td><td>${st}</td>
+        ${actions}
+      </tr>`;
+    }).join('');
+  },
+
+  /* أرقام الشحنات لكل منتج بنفس ترتيب المنتجات */
+  shipsOf(inv){
+    const l = splitList(inv.salePoint);
+    return inv.items.map((_,i)=> l.length===1 ? l[0] : (l[i]||''));
+  },
+
   /* زبائن المندوب الحالي من فواتيره (الأحدث أولاً) */
   customers(){
     const m = new Map();
@@ -2933,38 +3023,37 @@ shipsOf(inv){
   },
 
   /* عند اختيار شحنة: تُحمّل منتجات تلك الشحنة فقط */
- onShipChange(){
-  const shipId = document.getElementById('invShip').value;
-  this.curShip = null;
-  if(!shipId) return;
+  onShipChange(){
+    const shipId = document.getElementById('invShip').value;
+    this.curShip = null;
+    if(!shipId) return;
 
-  const ship = (this.shipments || []).find(s => s.id === shipId);
-  if(!ship) return;
-  this.curShip = ship;
+    const ship = (this.shipments || []).find(s => s.id === shipId);
+    if(!ship) return;
+    this.curShip = ship;
 
-  // نحدّث منتجات هذه الشحنة فقط ونُبقي منتجات الشحنات الأخرى والصفوف المضافة
-  this.products = (this.products||[]).filter(p => p.shipId !== ship.id);
-  const map = new Map();
-  ship.items.forEach(it => {
-    if(it.qty <= 0) return;
-    const p = map.get(it.name);
-    if(p) p.quantity += it.qty;
-    else map.set(it.name, {id:ship.id+'|'+it.name, name:it.name, price:it.price, quantity:it.qty, shipId:ship.id, shipNo:ship.number});
-  });
-  const list = [...map.values()];
-  if(!list.length){
-    alert('هذه الشحنة لا تحتوي على كميات متاحة');
+    // نحدّث منتجات هذه الشحنة فقط ونُبقي منتجات الشحنات الأخرى والصفوف المضافة
+    this.products = (this.products||[]).filter(p => p.shipId !== ship.id);
+    const map = new Map();
+    ship.items.forEach(it => {
+      if(it.qty <= 0) return;
+      const p = map.get(it.name);
+      if(p) p.quantity += it.qty;
+      else map.set(it.name, {id:ship.id+'|'+it.name, name:it.name, price:it.price, quantity:it.qty, shipId:ship.id, shipNo:ship.number});
+    });
+    const list = [...map.values()];
+    if(!list.length){
+      alert('هذه الشحنة لا تحتوي على كميات متاحة');
+      this.recalc();
+      return;
+    }
+    this.products.push(...list);
+
+    if(!document.querySelectorAll('#invItemsBody tr').length) this.addItemRow();
     this.recalc();
-    return;
-  }
-  this.products.push(...list);
+  },
 
-  if(!document.querySelectorAll('#invItemsBody tr').length) this.addItemRow();
-  this.recalc();
-},
-
-
-async createNew(presetRep, presetShipId){
+  async createNew(presetRep, presetShipId){
 
     this.openId = null;
 
@@ -2972,14 +3061,14 @@ async createNew(presetRep, presetShipId){
 
     // تحميل المندوبين مع معالجة الأخطاء
     if(!own){
-        try{
-            this.reps = (await Sheet.list('users'))
-                .map(M.user.from)
-                .filter(u => u.repType);
-        }catch(e){
-            console.error('خطأ تحميل المندوبين:', e);
-            this.reps = [];
-        }
+      try{
+        this.reps = (await Sheet.list('users'))
+          .map(M.user.from)
+          .filter(u => u.repType);
+      }catch(e){
+        console.error('خطأ تحميل المندوبين:', e);
+        this.reps = [];
+      }
     }
 
     this.curRep = own ? Auth.currentUser.name : (presetRep || '');
@@ -2990,8 +3079,8 @@ async createNew(presetRep, presetShipId){
     const detail = document.getElementById('invoiceDetail');
 
     if(!detail){
-        console.error('لم يتم العثور على invoiceDetail');
-        return;
+      console.error('لم يتم العثور على invoiceDetail');
+      return;
     }
 
     const tbl = document.querySelector('#invoicesBody')?.closest('.table-card');
@@ -3003,125 +3092,125 @@ async createNew(presetRep, presetShipId){
     detail.innerHTML = `
     <div class="detail-card">
 
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
-            <h3 style="color:var(--primary-dark);margin:0;">فاتورة جديدة</h3>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
+        <h3 style="color:var(--primary-dark);margin:0;">فاتورة جديدة</h3>
+      </div>
+
+      ${own ? `
+        <div class="form-grid" style="grid-template-columns:1fr;margin-bottom:8px;">
+          <select id="invShip" onchange="InvoicesView.onShipChange()">
+            <option value="">— اختر الشحنة —</option>
+          </select>
+        </div>
+      ` : `
+        <div class="form-grid cust-2col" style="margin-bottom:8px;">
+          <select id="invRep" onchange="InvoicesView.onRepChange()" ${presetRep ? 'disabled' : ''}>
+            <option value="">— اختر المندوب —</option>
+            ${this.reps.map(u => `
+              <option value="${esc(u.name)}" ${u.name === this.curRep ? 'selected' : ''}>
+                ${esc(u.name)} — ${repTypeLabel(u.repType)}
+              </option>
+            `).join('')}
+          </select>
+
+          <select id="invShip" onchange="InvoicesView.onShipChange()" disabled>
+            <option value="">— اختر الشحنة —</option>
+          </select>
+        </div>
+      `}
+
+      <div class="form-grid cust-2col">
+        <input id="invCustomerName" list="invCustList"
+          placeholder="اسم الزبون" autocomplete="off"
+          oninput="InvoicesView.onCustomerInput()">
+
+        <datalist id="invCustList"></datalist>
+
+        <input id="invCustomerPhone" placeholder="رقم الهاتف" type="tel">
+
+        <input id="invCustomerLocation" placeholder="الموقع">
+
+        <select id="invPayWay">
+          ${PAY_WAYS.map(w => `<option value="${w}">${w}</option>`).join('')}
+        </select>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:16px 0 8px;gap:10px;flex-wrap:wrap;">
+        <h4 style="margin:0;color:var(--primary-dark);">المنتجات</h4>
+        <button class="btn btn-primary" onclick="InvoicesView.addItemRow()">
+          ${ICONS.plus} إضافة منتج
+        </button>
+      </div>
+
+      <div class="table-card">
+        <div class="table-wrapper">
+          <table class="data-table" style="min-width:auto;">
+            <thead>
+              <tr>
+                <th>المنتج</th>
+                <th>السعر</th>
+                <th>الكمية</th>
+                <th>الإجمالي</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="invItemsBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="totals totals-3col">
+
+        <div class="total-item">
+          <span>إجمالي الكمية</span>
+          <span id="invTotalQty">0</span>
         </div>
 
-        ${own ? `
-            <div class="form-grid" style="grid-template-columns:1fr;margin-bottom:8px;">
-                <select id="invShip" onchange="InvoicesView.onShipChange()">
-                    <option value="">— اختر الشحنة —</option>
-                </select>
-            </div>
-        ` : `
-            <div class="form-grid cust-2col" style="margin-bottom:8px;">
-                <select id="invRep" onchange="InvoicesView.onRepChange()" ${presetRep ? 'disabled' : ''}>
-                    <option value="">— اختر المندوب —</option>
-                    ${this.reps.map(u => `
-                        <option value="${esc(u.name)}" ${u.name === this.curRep ? 'selected' : ''}>
-                            ${esc(u.name)} — ${repTypeLabel(u.repType)}
-                        </option>
-                    `).join('')}
-                </select>
-
-                <select id="invShip" onchange="InvoicesView.onShipChange()" disabled>
-                    <option value="">— اختر الشحنة —</option>
-                </select>
-            </div>
-        `}
-
-        <div class="form-grid cust-2col">
-            <input id="invCustomerName" list="invCustList"
-                placeholder="اسم الزبون" autocomplete="off"
-                oninput="InvoicesView.onCustomerInput()">
-
-            <datalist id="invCustList"></datalist>
-
-            <input id="invCustomerPhone" placeholder="رقم الهاتف" type="tel">
-
-            <input id="invCustomerLocation" placeholder="الموقع">
-
-            <select id="invPayWay">
-                ${PAY_WAYS.map(w => `<option value="${w}">${w}</option>`).join('')}
-            </select>
+        <div class="total-item">
+          <span>الإجمالي</span>
+          <span id="invSubtotal">0</span>
         </div>
 
-        <div style="display:flex;justify-content:space-between;align-items:center;margin:16px 0 8px;gap:10px;flex-wrap:wrap;">
-            <h4 style="margin:0;color:var(--primary-dark);">المنتجات</h4>
-            <button class="btn btn-primary" onclick="InvoicesView.addItemRow()">
-                ${ICONS.plus} إضافة منتج
-            </button>
+        <div class="total-item">
+          <span>التخفيض</span>
+          <span>
+            <input id="invDisc" type="number" step="any"
+              value="0" oninput="InvoicesView.recalc()">
+          </span>
         </div>
 
-        <div class="table-card">
-            <div class="table-wrapper">
-                <table class="data-table" style="min-width:auto;">
-                    <thead>
-                        <tr>
-                            <th>المنتج</th>
-                            <th>السعر</th>
-                            <th>الكمية</th>
-                            <th>الإجمالي</th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody id="invItemsBody"></tbody>
-                </table>
-            </div>
-        </div>
-        <div class="totals totals-3col">
-
-            <div class="total-item">
-                <span>إجمالي الكمية</span>
-                <span id="invTotalQty">0</span>
-            </div>
-
-            <div class="total-item">
-                <span>الإجمالي</span>
-                <span id="invSubtotal">0</span>
-            </div>
-
-            <div class="total-item">
-                <span>التخفيض</span>
-                <span>
-                    <input id="invDisc" type="number" step="any"
-                        value="0" oninput="InvoicesView.recalc()">
-                </span>
-            </div>
-
-            <div class="total-item">
-                <span>الإجمالي بعد التخفيض</span>
-                <span id="invTotalAmount">0</span>
-            </div>
-
-            <div class="total-item">
-                <span>الباقي</span>
-                <span id="invRemaining">0</span>
-            </div>
-
-            <div class="total-item">
-                <span>المدفوع</span>
-                <span>
-                    <input id="invPaid" type="number" step="any"
-                        value="0" oninput="InvoicesView.recalc()">
-                </span>
-            </div>
-
+        <div class="total-item">
+          <span>الإجمالي بعد التخفيض</span>
+          <span id="invTotalAmount">0</span>
         </div>
 
-        <div class="inv-actions">
-            <button class="btn btn-primary" onclick="InvoicesView.payFull()">
-                دفع كامل
-            </button>
-
-            <button class="btn btn-save" onclick="InvoicesView.saveNew()">
-                ${ICONS.save} حفظ الفاتورة
-            </button>
-
-            <button class="btn btn-cancel" onclick="InvoicesView.cancelNew()">
-                إلغاء
-            </button>
+        <div class="total-item">
+          <span>الباقي</span>
+          <span id="invRemaining">0</span>
         </div>
+
+        <div class="total-item">
+          <span>المدفوع</span>
+          <span>
+            <input id="invPaid" type="number" step="any"
+              value="0" oninput="InvoicesView.recalc()">
+          </span>
+        </div>
+
+      </div>
+
+      <div class="inv-actions">
+        <button class="btn btn-primary" onclick="InvoicesView.payFull()">
+          دفع كامل
+        </button>
+
+        <button class="btn btn-save" onclick="InvoicesView.saveNew()">
+          ${ICONS.save} حفظ الفاتورة
+        </button>
+
+        <button class="btn btn-cancel" onclick="InvoicesView.cancelNew()">
+          إلغاء
+        </button>
+      </div>
 
     </div>`;
 
@@ -3130,25 +3219,24 @@ async createNew(presetRep, presetShipId){
 
     // تحميل شحنات المندوب
     if(this.curRep){
-        try{
-            await this.loadShipments(this.curRep);
+      try{
+        await this.loadShipments(this.curRep);
 
-            if(presetShipId){
-                const sel = document.getElementById('invShip');
+        if(presetShipId){
+          const sel = document.getElementById('invShip');
 
-                if(sel){
-                    sel.value = presetShipId;
-                    this.onShipChange();
-                }
-            }
-
-        }catch(e){
-            console.error('خطأ تحميل الشحنات:', e);
-            alert('تعذر تحميل شحنات المندوب. تحقق من الاتصال.');
+          if(sel){
+            sel.value = presetShipId;
+            this.onShipChange();
+          }
         }
-    }
-},
 
+      }catch(e){
+        console.error('خطأ تحميل الشحنات:', e);
+        alert('تعذر تحميل شحنات المندوب. تحقق من الاتصال.');
+      }
+    }
+  },
 
   cancelNew(){
     document.getElementById('invoiceDetail').innerHTML='';
@@ -3158,25 +3246,25 @@ async createNew(presetRep, presetShipId){
     if(bar) bar.style.display='';
   },
 
- addItemRow(){
-  if(!this.curShip){alert('اختر الشحنة أولاً');return;}
-  const opts = this.products.filter(p => p.shipId === this.curShip.id);
-  const tr = document.createElement('tr');
-  tr.innerHTML = `
-    <td>
-      <select onchange="InvoicesView.onProductChange(this)">
-        <option value="">— اختر —</option>
-        ${opts.map(p=>`<option value="${esc(p.id)}" data-price="${p.price}">${esc(p.name)} (متاح: ${p.quantity})</option>`).join('')}
-      </select>
-      <div style="font-size:.72rem;color:var(--text-muted);">شحنة: ${esc(this.curShip.number)}</div>
-      <div class="item-note"></div>
-    </td>
-    <td><input type="number" step="any" class="item-price" value="0" readonly></td>
-    <td><input type="number" class="item-qty" value="1" min="1" oninput="InvoicesView.recalc()"></td>
-    <td class="item-total"><b>0</b></td>
-    <td><button class="btn btn-delete btn-sm" onclick="this.closest('tr').remove();InvoicesView.recalc()">${ICONS.trash}</button></td>`;
-  document.getElementById('invItemsBody').appendChild(tr);
-},
+  addItemRow(){
+    if(!this.curShip){alert('اختر الشحنة أولاً');return;}
+    const opts = this.products.filter(p => p.shipId === this.curShip.id);
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>
+        <select onchange="InvoicesView.onProductChange(this)">
+          <option value="">— اختر —</option>
+          ${opts.map(p=>`<option value="${esc(p.id)}" data-price="${p.price}">${esc(p.name)} (متاح: ${p.quantity})</option>`).join('')}
+        </select>
+        <div style="font-size:.72rem;color:var(--text-muted);">شحنة: ${esc(this.curShip.number)}</div>
+        <div class="item-note"></div>
+      </td>
+      <td><input type="number" step="any" class="item-price" value="0" readonly></td>
+      <td><input type="number" class="item-qty" value="1" min="1" oninput="InvoicesView.recalc()"></td>
+      <td class="item-total"><b>0</b></td>
+      <td><button class="btn btn-delete btn-sm" onclick="this.closest('tr').remove();InvoicesView.recalc()">${ICONS.trash}</button></td>`;
+    document.getElementById('invItemsBody').appendChild(tr);
+  },
 
   onProductChange(el){
     const tr = el.closest('tr');
@@ -3242,7 +3330,7 @@ async createNew(presetRep, presetShipId){
     this.recalc();
   },
 
-   saving:false,
+  saving:false,
 
   async saveNew(){
     if(this.saving) return;                       // منع الضغط المزدوج
@@ -3346,23 +3434,23 @@ async createNew(presetRep, presetShipId){
     document.getElementById('invDisc').value = inv.discount||0;
     document.getElementById('invPaid').value = inv.paid||0;
 
-const olds = this.shipsOf(inv);
-this.products = inv.items.map((it,k)=>({id:'e'+k,name:it.name,price:it.price,quantity:it.qty,shipId:'',shipNo:olds[k]}));
+    const olds = this.shipsOf(inv);
+    this.products = inv.items.map((it,k)=>({id:'e'+k,name:it.name,price:it.price,quantity:it.qty,shipId:'',shipNo:olds[k]}));
 
-document.getElementById('invItemsBody').innerHTML = '';
-inv.items.forEach((it,k)=>{
-  const tr = document.createElement('tr');
-  tr.innerHTML = `
-    <td><select onchange="InvoicesView.onProductChange(this)">
-      <option value="">— اختر —</option>
-      ${this.products.map(pp=>`<option value="${pp.id}" data-price="${pp.price}" ${pp.id==='e'+k?'selected':''}>${esc(pp.name)}${pp.shipNo?' — '+esc(pp.shipNo):''} (متاح: ${pp.quantity})</option>`).join('')}
-    </select><div class="item-note"></div></td>
-    <td><input type="number" step="any" class="item-price" value="${it.price}" oninput="InvoicesView.recalc()"></td>
-    <td><input type="number" class="item-qty" value="${it.qty}" min="1" oninput="InvoicesView.recalc()"></td>
-    <td class="item-total"><b>${it.total.toFixed(2)}</b></td>
-    <td><button class="btn btn-delete btn-sm" onclick="this.closest('tr').remove();InvoicesView.recalc()">${ICONS.trash}</button></td>`;
-  document.getElementById('invItemsBody').appendChild(tr);
-});
+    document.getElementById('invItemsBody').innerHTML = '';
+    inv.items.forEach((it,k)=>{
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><select onchange="InvoicesView.onProductChange(this)">
+          <option value="">— اختر —</option>
+          ${this.products.map(pp=>`<option value="${pp.id}" data-price="${pp.price}" ${pp.id==='e'+k?'selected':''}>${esc(pp.name)}${pp.shipNo?' — '+esc(pp.shipNo):''} (متاح: ${pp.quantity})</option>`).join('')}
+        </select><div class="item-note"></div></td>
+        <td><input type="number" step="any" class="item-price" value="${it.price}" oninput="InvoicesView.recalc()"></td>
+        <td><input type="number" class="item-qty" value="${it.qty}" min="1" oninput="InvoicesView.recalc()"></td>
+        <td class="item-total"><b>${it.total.toFixed(2)}</b></td>
+        <td><button class="btn btn-delete btn-sm" onclick="this.closest('tr').remove();InvoicesView.recalc()">${ICONS.trash}</button></td>`;
+      document.getElementById('invItemsBody').appendChild(tr);
+    });
 
     const saveBtn = document.querySelector('#invoiceDetail .btn-save');
     if(saveBtn){
@@ -3459,301 +3547,526 @@ inv.items.forEach((it,k)=>{
     }
   },
 
- /* إلغاء الفاتورة: إرجاع الكميات إلى شحناتها وتبقى الفاتورة بحالة "ملغي" */
-async cancelInvoice(id){
-  let inv = this.invoices.find(x=>x.id===id);
-  if(!inv){const r=await Sheet.get('invoices',id);if(!r)return;inv=M.inv.from(r);}
-  const own = Auth.isRep() && inv.userName===Auth.currentUser.name;
-const acc = Auth.currentUser && Auth.currentUser.role==='accountant';
-if(!(Auth.isManager()||acc||own)){alert('لا تملك صلاحية الحذف');return;}
-  if(inv.state==='ملغي'){alert('الفاتورة ملغاة مسبقاً');return;}
+  /* إلغاء الفاتورة: إرجاع الكميات إلى شحناتها وتبقى الفاتورة بحالة "ملغي" */
+  async cancelInvoice(id){
+    let inv = this.invoices.find(x=>x.id===id);
+    if(!inv){const r=await Sheet.get('invoices',id);if(!r)return;inv=M.inv.from(r);}
+    const own = Auth.isRep() && inv.userName===Auth.currentUser.name;
+    const acc = Auth.currentUser && Auth.currentUser.role==='accountant';
+    if(!(Auth.isManager()||acc||own)){alert('لا تملك صلاحية الحذف');return;}
+    if(inv.state==='ملغي'){alert('الفاتورة ملغاة مسبقاً');return;}
 
-  const reason = await Dialog.askReason('تأكيد حذف الفاتورة؟\nسيتم إرجاع الكميات إلى الشحنات التي صُرفت منها');
-  if(reason===null) return;
+    const reason = await Dialog.askReason('تأكيد حذف الفاتورة؟\nسيتم إرجاع الكميات إلى الشحنات التي صُرفت منها');
+    if(reason===null) return;
 
-  const sh = this.shipsOf(inv);
-  const back = inv.items.map((i,k)=>({name:i.name,qty:-i.qty,ship:sh[k]}));
-  const redo = inv.items.map((i,k)=>({name:i.name,qty:i.qty,ship:sh[k]}));
+    const sh = this.shipsOf(inv);
+    const back = inv.items.map((i,k)=>({name:i.name,qty:-i.qty,ship:sh[k]}));
+    const redo = inv.items.map((i,k)=>({name:i.name,qty:i.qty,ship:sh[k]}));
 
-  await SalePointsView.sell(inv.userName, back);
-  try{
-    await Sheet.update('invoices',id,{SeyoufInvState:'ملغي',SeyoufInvResDel:reason});
-  }catch(e){
-    // فشل التحديث: أعد الكميات كما كانت
-    try{ await SalePointsView.sell(inv.userName, redo); }catch(e2){}
-    return;
-  }
-  this.closeDetail();
-  await this.load();
-  alert('تم إلغاء الفاتورة وإرجاع الكميات إلى الشحنات');
-},
+    await SalePointsView.sell(inv.userName, back);
+    try{
+      await Sheet.update('invoices',id,{SeyoufInvState:'ملغي',SeyoufInvResDel:reason});
+    }catch(e){
+      // فشل التحديث: أعد الكميات كما كانت
+      try{ await SalePointsView.sell(inv.userName, redo); }catch(e2){}
+      return;
+    }
+    this.closeDetail();
+    await this.load();
+    alert('تم إلغاء الفاتورة وإرجاع الكميات إلى الشحنات');
+  },
 
-/* حذف نهائي من الشيت: للمدير فقط وللفواتير الملغاة فقط (دون تعديل المخزون) */
-async remove(id){
-  if(!Auth.isManager()){alert('لا تملك صلاحية الحذف');return;}
-  let inv = this.invoices.find(x=>x.id===id);
-  if(!inv){const r=await Sheet.get('invoices',id);if(!r)return;inv=M.inv.from(r);}
-  if(inv.state!=='ملغي'){alert('يجب إلغاء الفاتورة أولاً');return;}
-  if(!await Dialog.confirm('حذف الفاتورة نهائياً من الشيت؟ لا يمكن التراجع')) return;
-  await Sheet.del('invoices',id);
-  await this.load();
-},
+  /* حذف نهائي من الشيت: للمدير فقط وللفواتير الملغاة فقط (دون تعديل المخزون) */
+  async remove(id){
+    if(!Auth.isManager()){alert('لا تملك صلاحية الحذف');return;}
+    let inv = this.invoices.find(x=>x.id===id);
+    if(!inv){const r=await Sheet.get('invoices',id);if(!r)return;inv=M.inv.from(r);}
+    if(inv.state!=='ملغي'){alert('يجب إلغاء الفاتورة أولاً');return;}
+    if(!await Dialog.confirm('حذف الفاتورة نهائياً من الشيت؟ لا يمكن التراجع')) return;
+    await Sheet.del('invoices',id);
+    await this.load();
+  },
 
   async showDetail(id){
-  if(this.openId===id && document.getElementById('invSummary')){
-    this.closeDetail();
-    return;
-  }
-  let inv = this.invoices.find(x=>x.id===id);
-  if(!inv){const r=await Sheet.get('invoices',id);if(!r)return;inv=M.inv.from(r);}
-  this.openId = id;
-  const ships = this.shipsOf(inv);
-  const totalQty = inv.items.reduce((s,i)=>s+i.qty,0);
-  const totalAmt = inv.items.reduce((s,i)=>s+i.total,0);
-  const rows = inv.items.map((it,i)=>`<tr>
-    <td>${esc(it.name)}</td>
-    <td>${esc(ships[i])||'—'}</td>
-    <td>${it.price.toFixed(2)}</td>
-    <td>${it.qty}</td>
-    <td><b>${it.total.toFixed(2)}</b></td>
-  </tr>`).join('') || '<tr class="empty-row"><td colspan="5">لا توجد منتجات</td></tr>';
+    if(this.openId===id && document.getElementById('invSummary')){
+      this.closeDetail();
+      return;
+    }
+    let inv = this.invoices.find(x=>x.id===id);
+    if(!inv){const r=await Sheet.get('invoices',id);if(!r)return;inv=M.inv.from(r);}
+    this.openId = id;
+    const ships = this.shipsOf(inv);
+    const totalQty = inv.items.reduce((s,i)=>s+i.qty,0);
+    const totalAmt = inv.items.reduce((s,i)=>s+i.total,0);
+    const rows = inv.items.map((it,i)=>`<tr>
+      <td>${esc(it.name)}</td>
+      <td>${esc(ships[i])||'—'}</td>
+      <td>${it.price.toFixed(2)}</td>
+      <td>${it.qty}</td>
+      <td><b>${it.total.toFixed(2)}</b></td>
+    </tr>`).join('') || '<tr class="empty-row"><td colspan="5">لا توجد منتجات</td></tr>';
 
-  document.getElementById('invoiceDetail').innerHTML = `
-    <div class="detail-card" id="invSummary">
-      <div class="table-card"><div class="table-wrapper">
-        <table class="data-table" style="min-width:auto;">
-          <thead><tr><th>اسم المنتج</th><th>رقم الشحنة</th><th>السعر</th><th>الكمية</th><th>الإجمالي</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div></div>
-       <div class="totals totals-4c">
-        <div class="total-item"><span>إجمالي الكمية</span><span>${totalQty}</span></div>
-        <div class="total-item"><span>إجمالي السعر</span><span>${totalAmt.toFixed(2)}</span></div>
-        <div class="total-item"><span>التخفيض</span><span>${inv.discount.toFixed(2)}</span></div>
-        <div class="total-item"><span>بعد التخفيض</span><span>${inv.total.toFixed(2)}</span></div>
-        ${InvoiceQuickPay.build(inv)}
-      </div>
-    <div class="inv-actions">
-        <button class="btn btn-print" onclick="InvoicesView.printInvoice('${inv.id}')">${ICONS.print} طباعة</button>
-        <button class="btn btn-save" onclick="InvoicesView.sharePDF('${inv.id}')">
-          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>
-          إرسال PDF
-        </button>
-        <button class="btn btn-cancel" onclick="InvoicesView.closeDetail()">إغلاق</button>
-      </div>
-    </div>`;
-  document.getElementById('invoiceDetail').scrollIntoView({behavior:'smooth'});
-},
-
-closeDetail(){
-  this.openId = null;
-  document.getElementById('invoiceDetail').innerHTML = '';
-},
-
-/* بناء ورقة الفاتورة المطبوعة */
-buildPrintable(inv){
-  const logoSrc = App.companyData.logo || 'logo.png';
-  const stampSrc = App.companyData.stamp || 'stamp.png';
-  const cn = splitCompanyName(App.companyData.name);
-  const itemsHtml = inv.items.map((it,i)=>`<tr>
-    <td>${i+1}</td><td>${esc(it.name)}</td><td>${it.price.toFixed(2)}</td><td>${it.qty}</td><td><b>${it.total.toFixed(2)}</b></td></tr>`).join('');
-  const subtotal = inv.items.reduce((s,i)=>s+i.total,0);
-  const totalQty = inv.items.reduce((s,i)=>s+i.qty,0);
-  const stEn = STATE_EN[inv.state] || inv.state || '—';
-
-  return `
-  <div class="detail-card inv-print" id="printableInvoice" data-no="${esc(inv.number)}" dir="ltr">
-    <div class="ip-top">
-      <div class="ip-reg">
-        <div>Commercial Reg. No: <b>${COMPANY_REG}</b></div>
-        <div>Phone: <b>${COMPANY_PHONE}</b></div>
-      </div>
-      <div class="ip-brand">
-        <div class="ip-names">
-          <div class="ip-name-ar" dir="rtl">${esc(cn.ar)}</div>
-          ${cn.en?`<div class="ip-name-en" dir="ltr">${esc(cn.en)}</div>`:''}
+    document.getElementById('invoiceDetail').innerHTML = `
+      <div class="detail-card" id="invSummary">
+        <div class="table-card"><div class="table-wrapper">
+          <table class="data-table" style="min-width:auto;">
+            <thead><tr><th>اسم المنتج</th><th>رقم الشحنة</th><th>السعر</th><th>الكمية</th><th>الإجمالي</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div></div>
+         <div class="totals totals-4c">
+          <div class="total-item"><span>إجمالي الكمية</span><span>${totalQty}</span></div>
+          <div class="total-item"><span>إجمالي السعر</span><span>${totalAmt.toFixed(2)}</span></div>
+          <div class="total-item"><span>التخفيض</span><span>${inv.discount.toFixed(2)}</span></div>
+          <div class="total-item"><span>بعد التخفيض</span><span>${inv.total.toFixed(2)}</span></div>
+          ${InvoiceQuickPay.build(inv)}
         </div>
-        <img src="${logoSrc}" class="ip-logo" onerror="this.style.visibility='hidden'">
+      <div class="inv-actions">
+          <button class="btn btn-print" onclick="InvoicesView.choosePrint('${inv.id}')">${ICONS.print}</button>
+          <button class="btn btn-print" title="إيصال دفع" onclick="InvoicesView.choosePrint('${inv.id}','rec')" style="flex:0 0 auto;padding:10px 12px;">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 2h14v20l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h3"/></svg>
+          </button>
+          <button class="btn btn-save" onclick="InvoicesView.sharePDF('${inv.id}')">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>
+             PDF
+          </button>
+          <button class="btn btn-cancel" onclick="InvoicesView.closeDetail()">إغلاق</button>
+        </div>
+      </div>`;
+    document.getElementById('invoiceDetail').scrollIntoView({behavior:'smooth'});
+  },
+
+  closeDetail(){
+    this.openId = null;
+    document.getElementById('invoiceDetail').innerHTML = '';
+  },
+
+  /* ===================== الطباعة ===================== */
+
+  /* فاتورة A4 */
+  buildPrintable(inv){
+    const logoSrc = App.companyData.logo || 'logo.png';
+    const stampSrc = App.companyData.stamp || 'stamp.png';
+    const cn = splitCompanyName(App.companyData.name);
+    const itemsHtml = inv.items.map((it,i)=>`<tr>
+      <td>${i+1}</td><td>${esc(it.name)}</td><td>${it.price.toFixed(2)}</td><td>${it.qty}</td><td><b>${it.total.toFixed(2)}</b></td></tr>`).join('');
+    const subtotal = inv.items.reduce((s,i)=>s+i.total,0);
+    const totalQty = inv.items.reduce((s,i)=>s+i.qty,0);
+    const stEn = STATE_EN[inv.state] || inv.state || '—';
+
+    return `
+    <div class="detail-card inv-print" id="printableInvoice" data-no="${esc(inv.number)}" dir="ltr">
+      <div class="ip-top">
+        <div class="ip-reg">
+          <div>Commercial Reg. No: <b>${COMPANY_REG}</b></div>
+          <div>Phone: <b>${COMPANY_PHONE}</b></div>
+        </div>
+        <div class="ip-brand">
+          <div class="ip-names">
+            <div class="ip-name-ar" dir="rtl">${esc(cn.ar)}</div>
+            ${cn.en?`<div class="ip-name-en" dir="ltr">${esc(cn.en)}</div>`:''}
+          </div>
+          <img src="${logoSrc}" class="ip-logo" onerror="this.style.visibility='hidden'">
+        </div>
       </div>
-    </div>
-    <hr class="ip-line">
-    <h1 class="ip-title">INVOICE</h1>
-    <div class="ip-info">
-      <div class="ip-info-left">
-        <div><span>Invoice No:</span> <b>${esc(inv.number)}</b></div>
-        <div><span>Date:</span> <b>${esc(inv.date)}</b></div>
-        <div><span>Sales Rep:</span> <b dir="auto">${esc(inv.userName)||'—'}</b></div>
+      <hr class="ip-line">
+      <h1 class="ip-title">INVOICE</h1>
+      <div class="ip-info">
+        <div class="ip-info-left">
+          <div><span>Invoice No:</span> <b>${esc(inv.number)}</b></div>
+          <div><span>Date:</span> <b>${esc(inv.date)}</b></div>
+          <div><span>Sales Rep:</span> <b dir="auto">${esc(inv.userName)||'—'}</b></div>
+        </div>
+        <div class="ip-info-right">
+          <div><span>Customer:</span> <b dir="auto">${esc(inv.customerName)||'—'}</b></div>
+          <div><span>Phone:</span> <b>${esc(inv.customerPhone)||'—'}</b></div>
+          <div><span>Location:</span> <b dir="auto">${esc(inv.customerLocation)||'—'}</b></div>
+        </div>
       </div>
-      <div class="ip-info-right">
-        <div><span>Customer:</span> <b dir="auto">${esc(inv.customerName)||'—'}</b></div>
-        <div><span>Phone:</span> <b>${esc(inv.customerPhone)||'—'}</b></div>
-        <div><span>Location:</span> <b dir="auto">${esc(inv.customerLocation)||'—'}</b></div>
+      <div class="table-wrapper">
+        <table class="data-table ip-table" style="min-width:auto;">
+          <thead><tr><th>#</th><th>Product</th><th>Price</th><th>Qty</th><th>Total</th></tr></thead>
+          <tbody>${itemsHtml}</tbody>
+        </table>
       </div>
-    </div>
-    <div class="table-wrapper">
-      <table class="data-table ip-table" style="min-width:auto;">
-        <thead><tr><th>#</th><th>Product</th><th>Price</th><th>Qty</th><th>Total</th></tr></thead>
-        <tbody>${itemsHtml}</tbody>
+      <div class="ip-bottom">
+        <div class="ip-info-left" style="line-height:1.9; margin-top:200px;">
+          <div><span>Payment Status:</span> <b>${esc(stEn)}</b></div>
+          <div><span>Payment Method:</span> <b>${esc(PAY_EN[inv.payWay]||inv.payWay||'—')}</b></div>
+        </div>
+        <table class="ip-totals" style="line-height:1.9;">
+          <tr><td>Total Qty</td><td>${totalQty}</td></tr>
+          <tr><td>Subtotal</td><td>${subtotal.toFixed(2)}</td></tr>
+          <tr><td>Discount</td><td>${inv.discount.toFixed(2)}</td></tr>
+          <tr class="ip-strong"><td>Total After Discount</td><td>${inv.total.toFixed(2)}</td></tr>
+          <tr><td>Paid</td><td>${inv.paid.toFixed(2)}</td></tr>
+          <tr class="ip-strong"><td>Balance</td><td>${inv.remaining.toFixed(2)}</td></tr>
+        </table>
+      </div>
+      <div class="ip-sign">
+        <div class="ip-sign-box">
+          ${App.companyData.stamp ? `<img src="${stampSrc}" class="ip-stamp">` : '<div class="ip-sign-space"></div>'}
+          <div class="ip-sign-label">Company Stamp</div>
+        </div>
+        <div class="ip-sign-box">
+          <div class="ip-sign-space"></div>
+          <div class="ip-sign-label">Signature</div>
+        </div>
+      </div>
+      ${Barcode.html(inv.number)}
+    </div>`;
+  },
+
+  /* إيصال دفع A4 */
+  buildReceipt(inv){
+    const logoSrc = App.companyData.logo || 'logo.png';
+    const stampSrc = App.companyData.stamp || 'stamp.png';
+    const cn = splitCompanyName(App.companyData.name);
+    const payEn = PAY_EN[inv.payWay] || inv.payWay || '—';
+    return `
+    <div class="detail-card inv-print" id="printableInvoice" data-no="${esc(inv.number)}" dir="ltr">
+      <div class="ip-top">
+        <div class="ip-reg">
+          <div>Commercial Reg. No: <b>${COMPANY_REG}</b></div>
+          <div>Phone: <b>${COMPANY_PHONE}</b></div>
+        </div>
+        <div class="ip-brand">
+          <div class="ip-names">
+            <div class="ip-name-ar" dir="rtl">${esc(cn.ar)}</div>
+            ${cn.en?`<div class="ip-name-en" dir="ltr">${esc(cn.en)}</div>`:''}
+          </div>
+          <img src="${logoSrc}" class="ip-logo" onerror="this.style.visibility='hidden'">
+        </div>
+      </div>
+      <hr class="ip-line">
+      <h1 class="ip-title">PAYMENT RECEIPT</h1>
+      <div dir="rtl" style="text-align:center;font-weight:700;margin:-8px 0 14px;">إيصال دفع</div>
+      <div class="ip-info">
+        <div class="ip-info-left">
+          <div><span>Invoice No:</span> <b>${esc(inv.number)}</b></div>
+          <div><span>Invoice Date:</span> <b>${esc(inv.date)}</b></div>
+          <div><span>Receipt Date:</span> <b>${todayStr()}</b></div>
+          <div><span>Sales Rep:</span> <b dir="auto">${esc(inv.userName)||'—'}</b></div>
+        </div>
+        <div class="ip-info-right">
+          <div><span>Customer:</span> <b dir="auto">${esc(inv.customerName)||'—'}</b></div>
+          <div><span>Phone:</span> <b>${esc(inv.customerPhone)||'—'}</b></div>
+          <div><span>Location:</span> <b dir="auto">${esc(inv.customerLocation)||'—'}</b></div>
+        </div>
+      </div>
+      <table class="ip-totals" style="margin:14px auto 0;min-width:380px;line-height:2;">
+        <tr class="ip-strong"><td>Total Amount</td><td>${inv.total.toFixed(2)}</td></tr>
+        <tr><td>Amount Paid</td><td>${inv.paid.toFixed(2)}</td></tr>
+        <tr class="ip-strong"><td>Remaining</td><td>${inv.remaining.toFixed(2)}</td></tr>
+        <tr><td>Payment Method</td><td>${esc(payEn)}</td></tr>
       </table>
-    </div>
-    <div class="ip-bottom">
-      <div class="ip-info-left" style="line-height:1.9; margin-top:200px;">
-        <div><span>Payment Status:</span> <b>${esc(stEn)}</b></div>
-        <div><span>Payment Method:</span> <b>${esc(PAY_EN[inv.payWay]||inv.payWay||'—')}</b></div>
+      <div class="ip-sign">
+        <div class="ip-sign-box">
+          ${App.companyData.stamp ? `<img src="${stampSrc}" class="ip-stamp">` : '<div class="ip-sign-space"></div>'}
+          <div class="ip-sign-label">Company Stamp</div>
+        </div>
+        <div class="ip-sign-box">
+          <div class="ip-sign-space"></div>
+          <div class="ip-sign-label">Signature</div>
+        </div>
       </div>
-      <table class="ip-totals" style="line-height:1.9;">
-        <tr><td>Total Qty</td><td>${totalQty}</td></tr>
-        <tr><td>Subtotal</td><td>${subtotal.toFixed(2)}</td></tr>
-        <tr><td>Discount</td><td>${inv.discount.toFixed(2)}</td></tr>
-        <tr class="ip-strong"><td>Total After Discount</td><td>${inv.total.toFixed(2)}</td></tr>
-        <tr><td>Paid</td><td>${inv.paid.toFixed(2)}</td></tr>
-        <tr class="ip-strong"><td>Balance</td><td>${inv.remaining.toFixed(2)}</td></tr>
-      </table>
-    </div>
-    <div class="ip-sign">
-      <div class="ip-sign-box">
-        ${App.companyData.stamp ? `<img src="${stampSrc}" class="ip-stamp">` : '<div class="ip-sign-space"></div>'}
-        <div class="ip-sign-label">Company Stamp</div>
-      </div>
-      <div class="ip-sign-box">
-        <div class="ip-sign-space"></div>
-        <div class="ip-sign-label">Signature</div>
-      </div>
-    </div>
-  </div>`;
-},
+      ${Barcode.html(inv.number)}
+    </div>`;
+  },
 
-/* وضع الورقة في حاوية خارج الشاشة وانتظار تحميل الصور */
-async mountPrint(id){
-  let inv = this.invoices.find(x=>x.id===id);
-  if(!inv){const r=await Sheet.get('invoices',id);if(!r)return null;inv=M.inv.from(r);}
-  this.unmountPrint();
-  const host = document.createElement('div');
-  host.id = 'invPrintHost';
-  host.innerHTML = this.buildPrintable(inv);
-  document.body.appendChild(host);
-  await Promise.all([...host.querySelectorAll('img')].map(im=>
-    im.complete ? 1 : new Promise(r=>{im.onload=im.onerror=r;})));
-  return host.firstElementChild;
-},
-unmountPrint(){
-  const h = document.getElementById('invPrintHost');
-  if(h) h.remove();
-},
+  /* فاتورة Roll 80mm */
+  buildRoll(inv){
+    const cn = splitCompanyName(App.companyData.name);
+    const logo = App.companyData.logo || '';
+    const subtotal = inv.items.reduce((s,i)=>s+i.total,0);
+    const totalQty = inv.items.reduce((s,i)=>s+i.qty,0);
+    const stEn = STATE_EN[inv.state] || inv.state || '—';
+    const payEn = PAY_EN[inv.payWay] || inv.payWay || '—';
 
-async printInvoice(id){
-  const el = await this.mountPrint(id);
-  if(!el) return;
-  window.addEventListener('afterprint',()=>InvoicesView.unmountPrint(),{once:true});
-  setTimeout(()=>window.print(),100);
-},
+    const itemsHtml = inv.items.map((it,i)=>`
+      <div class="it">
+        <div class="nm" dir="auto">${i+1}. ${esc(it.name)}</div>
+        <div class="ln"><span>${it.qty} × ${it.price.toFixed(2)}</span><b>${it.total.toFixed(2)}</b></div>
+      </div>`).join('');
 
-async sharePDF(id){
-  if(typeof html2canvas === 'undefined' || !window.jspdf){
-    alert('مكتبة PDF لم تُحمَّل بعد، تحقق من الاتصال بالإنترنت وأعد المحاولة');
-    return;
-  }
-  Loader.show('جارٍ إنشاء PDF...');
-  try{
+    const row = (l,v,strong)=>`<div class="r${strong?' s':''}"><span>${l}</span><b>${v}</b></div>`;
+
+    return `<!DOCTYPE html><html lang="en" dir="ltr"><head><meta charset="UTF-8">
+<title>Invoice ${esc(inv.number)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>${ROLL_CSS}</style></head><body>
+  <div class="c">
+    ${logo?`<img class="logo" src="${logo}"><br>`:''}
+    <div class="cn-ar" dir="rtl">${esc(cn.ar)}</div>
+    ${cn.en?`<div class="cn-en">${esc(cn.en)}</div>`:''}
+    <div class="small">Reg. No: ${COMPANY_REG} &nbsp;|&nbsp; Tel: ${COMPANY_PHONE}</div>
+  </div>
+  <hr class="hr solid">
+  <div class="c title">INVOICE</div>
+  <div class="meta small">
+    <div><span>Invoice No:</span><b>${esc(inv.number)}</b></div>
+    <div><span>Date:</span><b>${esc(inv.date)}</b></div>
+    <div><span>Sales Rep:</span><b dir="auto">${esc(inv.userName)||'—'}</b></div>
+    <div><span>Customer:</span><b dir="auto">${esc(inv.customerName)||'—'}</b></div>
+    ${inv.customerPhone?`<div><span>Phone:</span><b>${esc(inv.customerPhone)}</b></div>`:''}
+  </div>
+  <hr class="hr">
+  ${itemsHtml}
+  <hr class="hr">
+  ${row('Total Qty',totalQty)}
+  ${row('Subtotal',subtotal.toFixed(2))}
+  ${row('Discount',inv.discount.toFixed(2))}
+  ${row('Total',inv.total.toFixed(2),true)}
+  ${row('Paid',inv.paid.toFixed(2))}
+  ${row('Balance',inv.remaining.toFixed(2),true)}
+  <hr class="hr">
+  <div class="meta small">
+    <div><span>Payment Status:</span><b>${esc(stEn)}</b></div>
+    <div><span>Payment Method:</span><b>${esc(payEn)}</b></div>
+  </div>
+  ${Barcode.html(inv.number)}
+  <div class="c foot">Thank you — شكراً لكم</div>
+</body></html>`;
+  },
+
+  /* إيصال دفع Roll 80mm */
+  buildRollReceipt(inv){
+    const cn = splitCompanyName(App.companyData.name);
+    const logo = App.companyData.logo || '';
+    const stamp = App.companyData.stamp || '';
+    const payEn = PAY_EN[inv.payWay] || inv.payWay || '—';
+    const row = (l,v,strong)=>`<div class="r${strong?' s':''}"><span>${l}</span><b>${v}</b></div>`;
+
+    return `<!DOCTYPE html><html lang="en" dir="ltr"><head><meta charset="UTF-8">
+<title>Receipt ${esc(inv.number)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>${ROLL_CSS}</style></head><body>
+  <div class="c">
+    ${logo?`<img class="logo" src="${logo}"><br>`:''}
+    <div class="cn-ar" dir="rtl">${esc(cn.ar)}</div>
+    ${cn.en?`<div class="cn-en">${esc(cn.en)}</div>`:''}
+    <div class="small">Reg. No: ${COMPANY_REG} &nbsp;|&nbsp; Tel: ${COMPANY_PHONE}</div>
+  </div>
+  <hr class="hr solid">
+  <div class="c title">PAYMENT RECEIPT</div>
+  <div class="c" dir="rtl" style="font-weight:700;margin-bottom:3px;">إيصال دفع</div>
+  <div class="meta small">
+    <div><span>Invoice No:</span><b>${esc(inv.number)}</b></div>
+    <div><span>Invoice Date:</span><b>${esc(inv.date)}</b></div>
+    <div><span>Receipt Date:</span><b>${todayStr()}</b></div>
+    <div><span>Customer:</span><b dir="auto">${esc(inv.customerName)||'—'}</b></div>
+    ${inv.customerPhone?`<div><span>Phone:</span><b>${esc(inv.customerPhone)}</b></div>`:''}
+    ${inv.customerLocation?`<div><span>Location:</span><b dir="auto">${esc(inv.customerLocation)}</b></div>`:''}
+  </div>
+  <hr class="hr">
+  ${row('Total Amount',inv.total.toFixed(2),true)}
+  ${row('Amount Paid',inv.paid.toFixed(2))}
+  ${row('Remaining',inv.remaining.toFixed(2),true)}
+  ${row('Payment Method',esc(payEn))}
+  <hr class="hr">
+  <div class="sig">
+    <div><div class="sp">${stamp?`<img class="stampimg" src="${stamp}">`:''}</div><div class="ln2">Company Stamp</div></div>
+    <div><div class="sp"></div><div class="ln2">Signature</div></div>
+  </div>
+  ${Barcode.html(inv.number)}
+  <div class="c foot">Thank you — شكراً لكم</div>
+</body></html>`;
+  },
+
+  /* نافذة اختيار نوع الطباعة: A4 أو Roll — kind: 'inv' فاتورة | 'rec' إيصال دفع */
+  choosePrint(id, kind='inv'){
+    const ov = document.createElement('div');
+    ov.className = 'dlg-overlay';
+    ov.innerHTML = `
+      <div class="dlg-box" role="dialog" aria-modal="true">
+        <div class="dlg-msg" style="margin-bottom:14px;">اختر نوع الطباعة</div>
+        <div class="print-pick">
+          <button class="pp-card" data-k="a4">
+            <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/></svg>
+            <span>A4</span><small>طباعة عادية</small>
+          </button>
+          <button class="pp-card" data-k="roll">
+            <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M7 2h10v17l-2-1.5-1.5 1.5-1.5-1.5L10.5 19 9 17.5 7 19z"/><path d="M10 6h4M10 9.5h4M10 13h4"/></svg>
+            <span>Roll</span><small>طابعة حرارية 80mm</small>
+          </button>
+        </div>
+        <div class="dlg-actions" style="margin-top:14px;">
+          <button class="btn btn-cancel dlg-cancel">إلغاء</button>
+        </div>
+      </div>`;
+    document.body.appendChild(ov);
+    const close = ()=>{ document.removeEventListener('keydown', onKey, true); ov.remove(); };
+    const onKey = e=>{ if(e.key==='Escape'){ e.preventDefault(); close(); } };
+    document.addEventListener('keydown', onKey, true);
+    ov.addEventListener('click', e=>{ if(e.target===ov) close(); });
+    ov.querySelector('.dlg-cancel').onclick = close;
+    ov.querySelector('[data-k="a4"]').onclick = ()=>{
+      close(); kind==='rec' ? this.printReceipt(id) : this.printInvoice(id);
+    };
+    ov.querySelector('[data-k="roll"]').onclick = ()=>{ close(); this.printRoll(id, kind); };
+  },
+
+  /* وضع الورقة في حاوية خارج الشاشة وانتظار تحميل الصور
+     builder: 'buildPrintable' (فاتورة A4) أو 'buildReceipt' (إيصال دفع A4) */
+  async mountPrint(id, builder='buildPrintable'){
+    let inv = this.invoices.find(x=>x.id===id);
+    if(!inv){const r=await Sheet.get('invoices',id);if(!r)return null;inv=M.inv.from(r);}
+    this.unmountPrint();
+    const host = document.createElement('div');
+    host.id = 'invPrintHost';
+    host.innerHTML = this[builder](inv);
+    document.body.appendChild(host);
+    await Promise.all([...host.querySelectorAll('img')].map(im=>
+      im.complete ? 1 : new Promise(r=>{im.onload=im.onerror=r;})));
+    return host.firstElementChild;
+  },
+  unmountPrint(){
+    const h = document.getElementById('invPrintHost');
+    if(h) h.remove();
+  },
+
+  async printInvoice(id){
     const el = await this.mountPrint(id);
-    if(!el){ alert('لا توجد فاتورة'); return; }
-    const canvas = await html2canvas(el,{scale:2,useCORS:true,backgroundColor:'#ffffff',
-      windowWidth:el.scrollWidth,windowHeight:el.scrollHeight});
-    const { jsPDF } = window.jspdf;
-    const pdf = new jsPDF({unit:'mm',format:'a4',orientation:'portrait'});
-    const pageW = pdf.internal.pageSize.getWidth();
-    const pageH = pdf.internal.pageSize.getHeight();
-    const imgW = pageW, imgH = canvas.height*imgW/canvas.width;
-    const imgData = canvas.toDataURL('image/jpeg',0.98);
-    let left = imgH, pos = 0;
-    pdf.addImage(imgData,'JPEG',0,pos,imgW,imgH);
-    left -= pageH;
-    while(left>0){
-      pos = left-imgH;
-      pdf.addPage();
+    if(!el) return;
+    window.addEventListener('afterprint',()=>InvoicesView.unmountPrint(),{once:true});
+    setTimeout(()=>window.print(),100);
+  },
+
+  async printReceipt(id){
+    const el = await this.mountPrint(id, 'buildReceipt');
+    if(!el) return;
+    window.addEventListener('afterprint',()=>InvoicesView.unmountPrint(),{once:true});
+    setTimeout(()=>window.print(),100);
+  },
+
+  /* طباعة Roll عبر iframe مخفي — kind: 'inv' أو 'rec' */
+  async printRoll(id, kind='inv'){
+    let inv = this.invoices.find(x=>x.id===id);
+    if(!inv){const r=await Sheet.get('invoices',id);if(!r)return;inv=M.inv.from(r);}
+    const html = kind==='rec' ? this.buildRollReceipt(inv) : this.buildRoll(inv);
+
+    const old = document.getElementById('rollPrintFrame');
+    if(old) old.remove();
+    const f = document.createElement('iframe');
+    f.id = 'rollPrintFrame';
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+    document.body.appendChild(f);
+    const d = f.contentWindow.document;
+    d.open(); d.write(html); d.close();
+
+    await Promise.all([...d.images].map(im=>im.complete ? 1 : new Promise(r=>{im.onload=im.onerror=r;})));
+    setTimeout(()=>{
+      f.contentWindow.focus();
+      f.contentWindow.print();
+      setTimeout(()=>f.remove(),60000);
+    },400);
+  },
+
+  async sharePDF(id){
+    if(typeof html2canvas === 'undefined' || !window.jspdf){
+      alert('مكتبة PDF لم تُحمَّل بعد، تحقق من الاتصال بالإنترنت وأعد المحاولة');
+      return;
+    }
+    Loader.show('جارٍ إنشاء PDF...');
+    try{
+      const el = await this.mountPrint(id);
+      if(!el){ alert('لا توجد فاتورة'); return; }
+      const canvas = await html2canvas(el,{scale:2,useCORS:true,backgroundColor:'#ffffff',
+        windowWidth:el.scrollWidth,windowHeight:el.scrollHeight});
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({unit:'mm',format:'a4',orientation:'portrait'});
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const imgW = pageW, imgH = canvas.height*imgW/canvas.width;
+      const imgData = canvas.toDataURL('image/jpeg',0.98);
+      let left = imgH, pos = 0;
       pdf.addImage(imgData,'JPEG',0,pos,imgW,imgH);
       left -= pageH;
-    }
-    const no = String(el.dataset.no||'invoice').replace(/[^\w-]/g,'');
-    const fileName = 'Invoice_'+no+'.pdf';
-    const file = new File([pdf.output('blob')],fileName,{type:'application/pdf'});
-
-    if(navigator.canShare && navigator.canShare({files:[file]})){
-      try{
-        await navigator.share({files:[file],title:'Invoice '+no});
-      }catch(e){
-        if(e && e.name!=='AbortError') pdf.save(fileName);
+      while(left>0){
+        pos = left-imgH;
+        pdf.addPage();
+        pdf.addImage(imgData,'JPEG',0,pos,imgW,imgH);
+        left -= pageH;
       }
-    }else{
-      pdf.save(fileName);
+      const no = String(el.dataset.no||'invoice').replace(/[^\w-]/g,'');
+      const fileName = 'Invoice_'+no+'.pdf';
+      const file = new File([pdf.output('blob')],fileName,{type:'application/pdf'});
+
+      if(navigator.canShare && navigator.canShare({files:[file]})){
+        try{
+          await navigator.share({files:[file],title:'Invoice '+no});
+        }catch(e){
+          if(e && e.name!=='AbortError') pdf.save(fileName);
+        }
+      }else{
+        pdf.save(fileName);
+      }
+    }catch(e){
+      console.error(e);
+      alert('تعذر إنشاء PDF: '+(e.message||e));
+    }finally{
+      this.unmountPrint();
+      Loader.hide();
     }
-  }catch(e){
-    console.error(e);
-    alert('تعذر إنشاء PDF: '+(e.message||e));
-  }finally{
-    this.unmountPrint();
-    Loader.hide();
-  }
-},
-  
+  },
+
   async savePDF(){
-  const el = document.getElementById('printableInvoice');
-  if(!el){ alert('لا توجد فاتورة'); return; }
+    const el = document.getElementById('printableInvoice');
+    if(!el){ alert('لا توجد فاتورة'); return; }
 
-  if(typeof html2canvas === 'undefined' || !window.jspdf){
-    alert('مكتبة PDF لم تُحمَّل بعد، تحقق من الاتصال بالإنترنت وأعد المحاولة');
-    return;
-  }
+    if(typeof html2canvas === 'undefined' || !window.jspdf){
+      alert('مكتبة PDF لم تُحمَّل بعد، تحقق من الاتصال بالإنترنت وأعد المحاولة');
+      return;
+    }
 
-  Loader.show('جارٍ إنشاء PDF...');
-  const hid = el.querySelectorAll('.no-print');
-  hid.forEach(x=>x.style.display='none');
+    Loader.show('جارٍ إنشاء PDF...');
+    const hid = el.querySelectorAll('.no-print');
+    hid.forEach(x=>x.style.display='none');
 
-  try{
-    const canvas = await html2canvas(el, {
-      scale: 2,
-      useCORS: true,
-      backgroundColor: '#ffffff',
-      windowWidth: el.scrollWidth,
-      windowHeight: el.scrollHeight
-    });
+    try{
+      const canvas = await html2canvas(el, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        windowWidth: el.scrollWidth,
+        windowHeight: el.scrollHeight
+      });
 
-    const { jsPDF } = window.jspdf;
-    const pdf = new jsPDF({ unit:'mm', format:'a4', orientation:'portrait' });
-    const pageW = pdf.internal.pageSize.getWidth();
-    const pageH = pdf.internal.pageSize.getHeight();
-    const imgW = pageW;
-    const imgH = canvas.height * imgW / canvas.width;
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({ unit:'mm', format:'a4', orientation:'portrait' });
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const imgW = pageW;
+      const imgH = canvas.height * imgW / canvas.width;
 
-    const imgData = canvas.toDataURL('image/jpeg', 0.98);
+      const imgData = canvas.toDataURL('image/jpeg', 0.98);
 
-    let heightLeft = imgH;
-    let position = 0;
-    pdf.addImage(imgData, 'JPEG', 0, position, imgW, imgH);
-    heightLeft -= pageH;
-
-    while(heightLeft > 0){
-      position = heightLeft - imgH;
-      pdf.addPage();
+      let heightLeft = imgH;
+      let position = 0;
       pdf.addImage(imgData, 'JPEG', 0, position, imgW, imgH);
       heightLeft -= pageH;
-    }
 
-    const num = (document.querySelector('#printableInvoice .ip-info-left b')?.textContent || 'invoice')
-      .replace(/[^\w-]/g,'');
-    pdf.save('Invoice_' + num + '.pdf');
-  }catch(e){
-    console.error(e);
-    alert('تعذر إنشاء PDF: ' + (e.message||e));
-  }finally{
-    hid.forEach(x=>x.style.display='');
-    Loader.hide();
+      while(heightLeft > 0){
+        position = heightLeft - imgH;
+        pdf.addPage();
+        pdf.addImage(imgData, 'JPEG', 0, position, imgW, imgH);
+        heightLeft -= pageH;
+      }
+
+      const invNo = (document.querySelector('#printableInvoice .ip-info-left b')?.textContent || 'invoice')
+        .replace(/[^\w-]/g,'');
+      pdf.save('Invoice_' + invNo + '.pdf');
+    }catch(e){
+      console.error(e);
+      alert('تعذر إنشاء PDF: ' + (e.message||e));
+    }finally{
+      hid.forEach(x=>x.style.display='');
+      Loader.hide();
+    }
   }
-}
-  
+
 };
 App.views.invoices = InvoicesView;
-
 
 
 /* =========================================================
@@ -4270,7 +4583,9 @@ const I18N = {
     'فاتورة رقم:':'Invoice No.:','لا توجد منتجات':'No products',
     'إرسال PDF':'Send PDF','لا توجد شحنة':'No shipment',
     'البضاعة متوفرة':'The goods are available',
-    'إضافة شحنة':'Add Shipment',
+    'إضافة شحنة':'Add Shipment','اختر نوع الطباعة':'Choose print type',
+    'طباعة عادية':'Standard print','إيصال دفع':'Payment receipt',
+    'طابعة حرارية 80mm':'80mm thermal printer',
     'أســـم المـنتج':'Product Name',
     'العدد الإجمالي (الشحنة)':'Total Qty (Shipment)',
     'شحنة:':'Shipment:','كل الحالات':'All statuses',
