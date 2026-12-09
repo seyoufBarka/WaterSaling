@@ -4015,27 +4015,30 @@ const InvoicesView = {
   },
 
   /* طباعة Roll عبر iframe مخفي — kind: 'inv' أو 'rec' */
-  async printRoll(id, kind='inv'){
-    let inv = this.invoices.find(x=>x.id===id);
-    if(!inv){const r=await Sheet.get('invoices',id);if(!r)return;inv=M.inv.from(r);}
-    const html = kind==='rec' ? this.buildRollReceipt(inv) : this.buildRoll(inv);
+async printRoll(id, kind='inv'){
+  let inv = this.invoices.find(x=>x.id===id);
+  if(!inv){const r=await Sheet.get('invoices',id);if(!r)return;inv=M.inv.from(r);}
+  const html = kind==='rec' ? this.buildRollReceipt(inv) : this.buildRoll(inv);
 
-    const old = document.getElementById('rollPrintFrame');
-    if(old) old.remove();
-    const f = document.createElement('iframe');
-    f.id = 'rollPrintFrame';
-    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
-    document.body.appendChild(f);
-    const d = f.contentWindow.document;
-    d.open(); d.write(html); d.close();
+  // أندرويد: أرسل مباشرة للطابعة الحرارية عبر البلوتوث
+  if(/Android/i.test(navigator.userAgent)){ return this.printRollRaw(html); }
 
-    await Promise.all([...d.images].map(im=>im.complete ? 1 : new Promise(r=>{im.onload=im.onerror=r;})));
-    setTimeout(()=>{
-      f.contentWindow.focus();
-      f.contentWindow.print();
-      setTimeout(()=>f.remove(),60000);
-    },400);
-  },
+  const old = document.getElementById('rollPrintFrame');
+  if(old) old.remove();
+  const f = document.createElement('iframe');
+  f.id = 'rollPrintFrame';
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+  document.body.appendChild(f);
+  const d = f.contentWindow.document;
+  d.open(); d.write(html); d.close();
+
+  await Promise.all([...d.images].map(im=>im.complete ? 1 : new Promise(r=>{im.onload=im.onerror=r;})));
+  setTimeout(()=>{
+    f.contentWindow.focus();
+    f.contentWindow.print();
+    setTimeout(()=>f.remove(),60000);
+  },400);
+},
 
   async sharePDF(id){
     if(typeof html2canvas === 'undefined' || !window.jspdf){
@@ -4085,6 +4088,120 @@ const InvoicesView = {
     }
   },
 
+  /* ===== طباعة Roll مباشرة عبر البلوتوث (أندرويد) ===== */
+  BT:{dev:null,ch:null},
+
+  async btConnect(){
+    if(!navigator.bluetooth) throw new Error('المتصفح لا يدعم Web Bluetooth (استخدم Chrome على أندرويد)');
+    if(this.BT.ch && this.BT.dev && this.BT.dev.gatt.connected) return this.BT.ch;
+    const SERVICES=[
+      '000018f0-0000-1000-8000-00805f9b34fb','0000ff00-0000-1000-8000-00805f9b34fb',
+      'e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455',
+      '0000ffe0-0000-1000-8000-00805f9b34fb'];
+    const dev = this.BT.dev || await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:SERVICES});
+    const server = await dev.gatt.connect();
+    for(const s of await server.getPrimaryServices()){
+      const w = (await s.getCharacteristics()).find(c=>c.properties.write||c.properties.writeWithoutResponse);
+      if(w){ this.BT.dev=dev; this.BT.ch=w; return w; }
+    }
+    throw new Error('لم أجد قناة كتابة في الطابعة (قد تكون بلوتوث كلاسيكي فقط)');
+  },
+
+  async btSend(bytes){
+    const ch = await this.btConnect();
+    const N = 100;
+    for(let i=0;i<bytes.length;i+=N){
+      const part = bytes.subarray(i,i+N);
+      if(ch.properties.write) await ch.writeValue(part);
+      else { await ch.writeValueWithoutResponse(part); await new Promise(r=>setTimeout(r,15)); }
+    }
+  },
+
+  canvasToEscPos(src, W){
+    const H = Math.round(src.height*W/src.width);
+    const c = document.createElement('canvas'); c.width=W; c.height=H;
+    const g = c.getContext('2d');
+    g.fillStyle='#fff'; g.fillRect(0,0,W,H); g.drawImage(src,0,0,W,H);
+    const px = g.getImageData(0,0,W,H).data;
+    const bpr = W/8, out=[0x1B,0x40];
+    for(let y0=0;y0<H;y0+=255){
+      const rows = Math.min(255,H-y0);
+      out.push(0x1D,0x76,0x30,0, bpr&255, bpr>>8, rows&255, rows>>8);
+      for(let y=y0;y<y0+rows;y++){
+        for(let xb=0;xb<bpr;xb++){
+          let b=0;
+          for(let bit=0;bit<8;bit++){
+            const i=(y*W+xb*8+bit)*4;
+            const lum=0.299*px[i]+0.587*px[i+1]+0.114*px[i+2];
+            if(lum<160) b |= (0x80>>bit);
+          }
+          out.push(b);
+        }
+      }
+    }
+    out.push(0x1B,0x64,4, 0x1D,0x56,0x42,0);   // تغذية ورق + قص جزئي
+    return new Uint8Array(out);
+  },
+
+  async printRollRaw(html){
+    try{
+      await this.btConnect();
+    }catch(e){
+      if(e.name!=='NotFoundError') alert(e.message||e);
+      return;
+    }
+    Loader.show('جارٍ تجهيز الطباعة...');
+    let f;
+    try{
+      f = document.createElement('iframe');
+      f.style.cssText = 'position:fixed;left:-9999px;top:0;width:300px;height:1200px;border:0;';
+      document.body.appendChild(f);
+      const d = f.contentWindow.document;
+      d.open(); d.write(html); d.close();
+
+      await Promise.all([...d.images].map(im =>
+        im.complete ? 1 : new Promise(r => { im.onload = im.onerror = r; })));
+      if(d.fonts && d.fonts.ready) await d.fonts.ready;
+
+      const DOTS = 576;                       // RPP300 = 80mm
+      const scale = DOTS / d.body.offsetWidth;
+      const canvas = await html2canvas(d.body,{scale,backgroundColor:'#ffffff',useCORS:true,windowWidth:300});
+
+      await this.btSend(this.canvasToEscPos(canvas, DOTS));
+    }catch(e){
+      console.error(e);
+      alert('تعذر الطباعة: '+(e.message||e));
+    }finally{
+      if(f) f.remove();
+      Loader.hide();
+    }
+  },
+
+  async printRoll(id, kind='inv'){
+    let inv = this.invoices.find(x=>x.id===id);
+    if(!inv){const r=await Sheet.get('invoices',id);if(!r)return;inv=M.inv.from(r);}
+    const html = kind==='rec' ? this.buildRollReceipt(inv) : this.buildRoll(inv);
+
+    // أندرويد: أرسل مباشرة للطابعة الحرارية عبر البلوتوث
+    if(/Android/i.test(navigator.userAgent)){ return this.printRollRaw(html); }
+
+    const old = document.getElementById('rollPrintFrame');
+    if(old) old.remove();
+    const f = document.createElement('iframe');
+    f.id = 'rollPrintFrame';
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+    document.body.appendChild(f);
+    const d = f.contentWindow.document;
+    d.open(); d.write(html); d.close();
+
+    await Promise.all([...d.images].map(im=>im.complete ? 1 : new Promise(r=>{im.onload=im.onerror=r;})));
+    setTimeout(()=>{
+      f.contentWindow.focus();
+      f.contentWindow.print();
+      setTimeout(()=>f.remove(),60000);
+    },400);
+  },
+  
   async savePDF(){
     const el = document.getElementById('printableInvoice');
     if(!el){ alert('لا توجد فاتورة'); return; }
