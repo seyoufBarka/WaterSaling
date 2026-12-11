@@ -4126,11 +4126,23 @@ async printRoll(id, kind='inv'){
   },
 
   canvasToEscPos(src, W){
-    const H = Math.round(src.height*W/src.width);
-    const c = document.createElement('canvas'); c.width=W; c.height=H;
+    const H0 = Math.round(src.height*W/src.width);
+    const c = document.createElement('canvas'); c.width=W; c.height=H0;
     const g = c.getContext('2d');
-    g.fillStyle='#fff'; g.fillRect(0,0,W,H); g.drawImage(src,0,0,W,H);
-    const px = g.getImageData(0,0,W,H).data;
+    g.fillStyle='#fff'; g.fillRect(0,0,W,H0); g.drawImage(src,0,0,W,H0);
+    const px = g.getImageData(0,0,W,H0).data;
+
+    // آخر سطر فيه أي نقطة داكنة، ثم نترك هامشاً صغيراً بعده
+    let last = -1;
+    for(let y=H0-1;y>=0 && last<0;y--){
+      for(let x=0;x<W;x++){
+        const i=(y*W+x)*4;
+        if(0.299*px[i]+0.587*px[i+1]+0.114*px[i+2] < 200){ last=y; break; }
+      }
+    }
+    const H = Math.min(H0, last + 1 + 16);      // 16 نقطة هامش (حوالي 2mm)
+    if(last < 0) return new Uint8Array([0x1B,0x40]);
+
     const bpr = W/8, out=[0x1B,0x40];
     for(let y0=0;y0<H;y0+=48){
       const rows = Math.min(48,H-y0);
@@ -4147,7 +4159,7 @@ async printRoll(id, kind='inv'){
         }
       }
     }
-    out.push(0x1B,0x64,4, 0x1D,0x56,0x42,0);   // تغذية ورق + قص جزئي
+    out.push(0x1B,0x64,3, 0x1D,0x56,0x42,0);    // تغذية 3 أسطر + قص جزئي
     return new Uint8Array(out);
   },
 
