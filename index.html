@@ -2369,7 +2369,7 @@ if(cm){
     const over=items.find(i=>i.qty>i.p.quantity);
     if(over){alert(`الكمية المطلوبة من "${over.p.name}" (${over.qty}) تتجاوز المتاح (${over.p.quantity})`);return;}
     const nm=i=>String(i.p.name).replace(/,/g,'،');
-    await Sheet.add('salepoints',{
+     const saved = await Sheet.add('salepoints',{
       SeyoufSalPontDate:todayStr(),
       SeyoufSalPontUser:rep.name,
       SeyoufSalPontUserKind:KIND_LABEL[rep.repType||''],
@@ -2385,8 +2385,44 @@ if(cm){
       SeyoufSalPontTotal:items.reduce((s,i)=>s+i.qty*i.p.price,0),
       SeyoufSalPontStat:'استلام'
     });
-    for(const i of items) await Sheet.adjust('products',i.p.id,{SeyoufProdQnty:-i.qty,SeyoufProdSpend:i.qty});
-   await this.render(document.getElementById('viewContainer'));
+        // تسجيل الشحنة في المشتريات: سجل لكل منتج، ورقمه هو رقم الشحنة (Dist...)
+   const shipNo = saved && saved.SeyoufSalPontNO;
+    const purchIds = [];   // سجلات المشتريات التي أُضيفت
+    const adjusted = [];   // المنتجات التي خُصم مخزونها
+    try{
+      for(const i of items){
+        const pr = await Sheet.add('purchases',{
+          SeyoufPurchNo:shipNo,
+          SeyoufPurchDate:todayStr(),
+          SeyoufPurchCompany:i.p.company||'',
+          SeyoufPurchUser:rep.name,
+          SeyoufPurchProd:i.p.name||'',
+          SeyoufPurchQnty:i.qty,
+          SeyoufPurchPrice:i.p.purch,
+          SeyoufPurchAmount:i.qty*i.p.purch
+        });
+        if(pr && pr.SeyoufPurchID) purchIds.push(pr.SeyoufPurchID);
+      }
+      for(const i of items){
+        await Sheet.adjust('products',i.p.id,{SeyoufProdQnty:-i.qty,SeyoufProdSpend:i.qty});
+        adjusted.push(i);
+      }
+    }catch(e){
+      // فشلت إحدى الخطوات: تراجع عن كل ما تم حتى لا تبقى بيانات ناقصة
+      const q = {quiet:true};
+      for(const i of adjusted){
+        try{ await Api.call('products','adjust',{id:i.p.id,deltas:{SeyoufProdQnty:i.qty,SeyoufProdSpend:-i.qty}},q); }catch(e2){}
+      }
+      for(const pid of purchIds){
+        try{ await Api.call('purchases','delete',{id:pid},q); }catch(e2){}
+      }
+      if(saved && saved.SeyoufSalPontID){
+        try{ await Api.call('salepoints','delete',{id:saved.SeyoufSalPontID},q); }catch(e2){}
+      }
+      alert('تعذر حفظ الشحنة، تم التراجع عن العملية');
+      return;
+    }
+    await this.render(document.getElementById('viewContainer'));
     alert('تم حفظ الشحنة');
   },
   async returnShip(id){
@@ -4687,26 +4723,67 @@ ${totals?`<div class="totals-box"><div class="totals-title">${L.totals}</div><di
         match:rep?{SeyoufPurchUser:Auth.currentUser.name}:undefined,
         range:(from||to)?{col:'SeyoufPurchDate',from,to}:undefined
       });
-            const l = rows.map(M.purch.from)
+
+      // أسعار البيع الحالية للمنتجات (اسم المنتج → سعر البيع)
+      const priceMap = {};
+      try{
+        (await ProductsView.fetch()).forEach(p=>{
+          priceMap[p.name] = p.price;
+          priceMap[String(p.name).replace(/,/g,'،')] = p.price;
+        });
+      }catch(e){}
+
+      const l = rows.map(M.purch.from)
         .filter(x=>this.repOk(x.userName))
-        .filter(x=>!this.pKind || String(x.number||'').toLowerCase().startsWith(this.pKind.toLowerCase()));
-      const sumQty=l.reduce((s,x)=>s+x.qty,0),sumTotal=l.reduce((s,x)=>s+x.total,0);
+        .filter(x=>!this.pKind || String(x.number||'').toLowerCase().startsWith(this.pKind.toLowerCase()))
+        .map(x=>{
+          const sale = r2(x.qty * (priceMap[x.productName]||0));
+          return {...x, sale, profit:r2(sale - x.total)};
+        });
+
+      const sumQty=l.reduce((s,x)=>s+x.qty,0),
+            sumTotal=l.reduce((s,x)=>s+x.total,0),
+            sumSale=l.reduce((s,x)=>s+x.sale,0),
+            sumProfit = sumSale - sumTotal;
+
       const byCompany = {};
-      l.forEach(x=>{const k=x.companyName||'—';byCompany[k]=byCompany[k]||{qty:0,total:0};byCompany[k].qty+=x.qty;byCompany[k].total+=x.total;});
+      l.forEach(x=>{
+        const k=x.companyName||'—';
+        byCompany[k]=byCompany[k]||{qty:0,total:0,sale:0};
+        byCompany[k].qty+=x.qty;
+        byCompany[k].total+=x.total;
+        byCompany[k].sale+=x.sale;
+      });
+
+      const profitCell = v => `<b style="color:${v<0?'var(--danger)':'var(--success)'};">${v.toFixed(2)}</b>`;
+
       c.innerHTML = this.head(`تقرير المشتريات (${l.length})`) + `
         <h4 style="margin:10px 0 8px;color:var(--primary-dark);">المشتريات حسب الشركة</h4>
         <div class="table-wrapper" style="margin-bottom:5px;"><table class="data-table">
-          <thead><tr><th>الشركة</th><th>الكمية</th><th>الإجمالي</th></tr></thead>
-          <tbody>${Object.entries(byCompany).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v.qty}</td><td><b>${v.total.toFixed(2)}</b></td></tr>`).join('')||'<tr class="empty-row"><td colspan="3">لا يوجد</td></tr>'}</tbody>
+          <thead><tr><th>الشركة</th><th>الكمية</th><th>إجمالي الشراء</th><th>إجمالي البيع</th><th>الفائدة</th></tr></thead>
+          <tbody>${Object.entries(byCompany).map(([k,v])=>`<tr>
+            <td>${esc(k)}</td><td>${v.qty}</td>
+            <td><b>${v.total.toFixed(2)}</b></td>
+            <td><b>${v.sale.toFixed(2)}</b></td>
+            <td>${profitCell(v.sale - v.total)}</td>
+          </tr>`).join('')||'<tr class="empty-row"><td colspan="5">لا يوجد</td></tr>'}</tbody>
         </table></div>
         <h4 style="margin:10px 0 8px;color:var(--primary-dark);">تفاصيل المشتريات</h4>
         <div class="table-wrapper"><table class="data-table">
-          <thead><tr><th>رقم الشراء/الشحنة</th><th>التاريخ</th><th>الشركة</th><th>المستخدم</th><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead>
-          <tbody>${l.map(x=>`<tr><td><b>${esc(x.number)}</b></td><td>${esc(x.date)}</td><td>${esc(x.companyName)||'—'}</td><td>${esc(x.userName)||'—'}</td><td>${esc(x.productName)||'—'}</td><td>${x.qty}</td><td>${x.unitPrice.toFixed(2)}</td><td><b>${x.total.toFixed(2)}</b></td></tr>`).join('')||'<tr class="empty-row"><td colspan="8">لا يوجد</td></tr>'}</tbody>
+          <thead><tr><th>رقم الشراء/الشحنة</th><th>التاريخ</th><th>الشركة</th><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>إجمالي الشراء</th><th>إجمالي البيع</th><th>الفائدة</th></tr></thead>
+          <tbody>${l.map(x=>`<tr>
+            <td><b>${esc(x.number)}</b></td><td>${esc(x.date)}</td><td>${esc(x.companyName)||'—'}</td>
+            <td>${esc(x.productName)||'—'}</td><td>${x.qty}</td><td>${x.unitPrice.toFixed(2)}</td>
+            <td><b>${x.total.toFixed(2)}</b></td>
+            <td><b>${x.sale.toFixed(2)}</b></td>
+            <td>${profitCell(x.profit)}</td>
+          </tr>`).join('')||'<tr class="empty-row"><td colspan="9">لا يوجد</td></tr>'}</tbody>
         </table></div>` + this.tot([
           ['عدد العمليات',l.length],
           ['إجمالي الكمية المضافة',sumQty],
-          ['إجمالي المشتريات',sumTotal.toFixed(2)]
+          ['إجمالي الشراء',sumTotal.toFixed(2)],
+          ['إجمالي البيع',sumSale.toFixed(2)],
+          ['الفائدة',sumProfit.toFixed(2), sumProfit<0?'color:var(--danger)':'color:var(--success)']
         ]);
     }
   }
@@ -4812,7 +4889,7 @@ const I18N = {
     'اختر طريقة الدفع':'Select payment method','طريقة الدفع':'Payment method',
     'جارٍ إرسال التأكيد...':'Sending confirmation...',
     'تم إرسال تأكيد الدفع، بانتظار التأكيد ':'Payment confirmation sent, awaiting For approval',
-    'الحالة':'Status',
+    'الحالة':'Status', 'إجمالي الشراء':'Total Purchase','إجمالي البيع':'Total Sale','الفائدة':'Profit',
     // رسائل وتنبيهات
     'جارٍ حفظ التعديل...':'Saving changes...',
     'تم حفظ التعديل بنجاح':'Changes saved successfully',
