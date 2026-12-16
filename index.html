@@ -1072,8 +1072,8 @@ const API_CFG = {
   users:    {url:'https://script.google.com/macros/s/AKfycbwZHfRRcTef8XxQojGWRcCqLl9IVCNOXR25DhWff5Gl-Iv0gbJBRXZp_mxMRwcHpAJJ/exec',     token:TOKEN},
   products: {url:'https://script.google.com/macros/s/AKfycbwYBi-kI_7heR2GNoxCUKs9N-HWyQJUgkgBE04vGSWpEoJimgi-P1kNd9w5Awi9lpDM/exec',  token:TOKEN},
   invoices: {url:'https://script.google.com/macros/s/AKfycbwrUsczTrQR_CTcd46jFwSxNEWbkn-Z1NvEwS9eGmPIlnp-mYhsKUD93wr2lO941dw9/exec',  token:TOKEN},
-  purchases:{url:'https://script.google.com/macros/s/AKfycbxbinzO4quaDdNukTHnow-5ufi6lPs3gpyy9SzOCvgo7BhvM765iDqFBe2gQyKEkHp8/exec', token:TOKEN},
-  salepoints:{url:'https://script.google.com/macros/s/AKfycby4zBcDwySdcz0LFGbcAbyxlO6o1o0rxkucDZy-E1iwMl6P50PQr6tZgrYoIXFkR7Yz/exec', token:TOKEN},
+  purchases:{url:'https://script.google.com/macros/s/AKfycbznKnFWOX4L9zmCLJnDGzijW_fJc1F6ZqVTpUfrTfhxL33Vze6QtzoKNOtATCZZ_Wr1/exec', token:TOKEN},
+  salepoints:{url:'https://script.google.com/macros/s/AKfycbyJJOdHRv2oN1WZJEEHtfC7v0rhLd-X7P9I5FAa83heKm96IWTMplVQrj4zIwPNirst/exec', token:TOKEN},
   company:  {url:'https://script.google.com/macros/s/AKfycbwveXc-agvcCDbz7wci_ncaj5FmYishXUgvotP-0grSlRW3tkilZsBjoGu2sdrrOPbUjg/exec',   token:TOKEN}
 };
 
@@ -2006,8 +2006,8 @@ const PurchasesView = {
 </div>
       <div class="table-card"><div class="table-wrapper">
         <table class="data-table" style="margin-top:5px;">
-          <thead><tr><th>رقم الشراء</th><th>تاريخ الشراء</th><th>اسم الشركة</th><th>اسم المستخدم</th><th>اسم المنتج</th><th>الكمية المضافة</th><th>سعر الوحدة</th><th>إجمالي السعر</th></tr></thead>
-          <tbody id="purBody"><tr class="empty-row"><td colspan="8">جارٍ التحميل...</td></tr></tbody>
+          <thead><tr><th>رقم الشراء</th><th>تاريخ الشراء</th><th>اسم الشركة</th><th>اسم المستخدم</th><th>اسم المنتج</th><th>الكمية المضافة</th><th>سعر الوحدة</th><th>إجمالي السعر</th><th>الإجراءات</th></tr></thead>
+          <tbody id="purBody"><tr class="empty-row"><td colspan="9">جارٍ التحميل...</td></tr></tbody>
         </table>
       </div></div>
       <div class="totals totals-sticky" id="purTotals"></div>`;
@@ -2033,6 +2033,7 @@ const PurchasesView = {
     this.allRows = rows.map(M.purch.from);
     this.applyFilters();
   },
+  
 
   /* تطبيق البحث النصي + الفلاتر محلياً (بدون أي طلب للخادم) */
   async applyFilters(){
@@ -2082,8 +2083,9 @@ if(dateQ){
     }
 
     // الجدول
-    const bodyEl = document.getElementById('purBody');
+     const bodyEl = document.getElementById('purBody');
     if(bodyEl){
+      const mgr = Auth.isManager();
       bodyEl.innerHTML = list.length ? list.map(x=>`<tr>
         <td><b>${esc(x.number)}</b></td>
         <td>${esc(x.date)}</td>
@@ -2093,12 +2095,195 @@ if(dateQ){
         <td>${x.qty}</td>
         <td>${x.unitPrice.toFixed(2)}</td>
         <td><b>${x.total.toFixed(2)}</b></td>
-      </tr>`).join('') : '<tr class="empty-row"><td colspan="8">لا توجد مشتريات</td></tr>';
+        <td>
+          <button class="btn btn-print btn-sm" title="طباعة" onclick="PurchasesView.choosePrint('${x.id}')">${ICONS.print}</button>
+          ${mgr?`<button class="btn btn-delete btn-sm" title="حذف" onclick="PurchasesView.remove('${x.id}')">${ICONS.trash}</button>`:''}
+        </td>
+      </tr>`).join('') : '<tr class="empty-row"><td colspan="9">لا توجد مشتريات</td></tr>';
     }
+  },
+
+    /* حذف سجل شراء (للمدير فقط) — لا يغيّر المخزون */
+  async remove(id){
+    if(!Auth.isManager()){alert('لا تملك صلاحية الحذف');return;}
+    const x = this.allRows.find(r=>r.id===id);
+    if(!x) return;
+    const isDist = String(x.number||'').toLowerCase().startsWith('dist');
+    const msg = `حذف سجل الشراء ${x.number}؟\nلن يتم تعديل المخزون${isDist?' ولا الشحنة':''}`;
+    if(!await Dialog.confirm(msg)) return;
+    await Sheet.del('purchases', id);
+    await this.load();
+  },
+
+  /* نافذة اختيار نوع الطباعة: A4 أو Roll */
+  choosePrint(id){
+    const ov = document.createElement('div');
+    ov.className = 'dlg-overlay';
+    ov.innerHTML = `
+      <div class="dlg-box" role="dialog" aria-modal="true">
+        <div class="dlg-msg" style="margin-bottom:14px;">اختر نوع الطباعة</div>
+        <div class="print-pick">
+          <button class="pp-card" data-k="a4">
+            <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/></svg>
+            <span>A4</span><small>طباعة عادية</small>
+          </button>
+          <button class="pp-card" data-k="roll">
+            <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M7 2h10v17l-2-1.5-1.5 1.5-1.5-1.5L10.5 19 9 17.5 7 19z"/><path d="M10 6h4M10 9.5h4M10 13h4"/></svg>
+            <span>Roll</span><small>طابعة حرارية 80mm</small>
+          </button>
+        </div>
+        <div class="dlg-actions" style="margin-top:14px;">
+          <button class="btn btn-cancel dlg-cancel">إلغاء</button>
+        </div>
+      </div>`;
+    document.body.appendChild(ov);
+    const close = ()=>{ document.removeEventListener('keydown', onKey, true); ov.remove(); };
+    const onKey = e=>{ if(e.key==='Escape'){ e.preventDefault(); close(); } };
+    document.addEventListener('keydown', onKey, true);
+    ov.addEventListener('click', e=>{ if(e.target===ov) close(); });
+    ov.querySelector('.dlg-cancel').onclick = close;
+    ov.querySelector('[data-k="a4"]').onclick = ()=>{ close(); this.printA4(id); };
+    ov.querySelector('[data-k="roll"]').onclick = ()=>{ close(); this.printRoll(id); };
+  },
+
+  /* طباعة صفحة HTML عبر إطار مخفي */
+  async printHtml(html){
+    const old = document.getElementById('purPrintFrame');
+    if(old) old.remove();
+    const f = document.createElement('iframe');
+    f.id = 'purPrintFrame';
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+    document.body.appendChild(f);
+    const d = f.contentWindow.document;
+    d.open(); d.write(html); d.close();
+    await Promise.all([...d.images].map(im=>im.complete ? 1 : new Promise(r=>{im.onload=im.onerror=r;})));
+    setTimeout(()=>{
+      f.contentWindow.focus();
+      f.contentWindow.print();
+      setTimeout(()=>f.remove(),60000);
+    },400);
+  },
+
+  /* إيصال شراء A4 */
+  buildA4(x){
+    const en = (typeof I18N!=='undefined' && I18N.lang==='en');
+    const L = en
+      ? {title:'PURCHASE RECEIPT',no:'Purchase No',date:'Date',company:'Company',user:'User',prod:'Product',qty:'Qty',price:'Unit Price',total:'Total',stamp:'Company Stamp',sign:'Signature'}
+      : {title:'إيصال شراء',no:'رقم الشراء',date:'التاريخ',company:'الشركة',user:'المستخدم',prod:'المنتج',qty:'الكمية',price:'سعر الوحدة',total:'الإجمالي',stamp:'ختم الشركة',sign:'التوقيع'};
+    const dir = en ? 'ltr' : 'rtl';
+    const cn = splitCompanyName(App.companyData.name);
+    const logo = App.companyData.logo || '';
+    const stamp = App.companyData.stamp || '';
+
+    return `<!DOCTYPE html><html dir="${dir}" lang="${en?'en':'ar'}"><head><meta charset="UTF-8">
+<title>${esc(L.title)} ${esc(x.number)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+@page{size:A4;margin:12mm;}
+*{box-sizing:border-box;font-family:'Cairo',Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+body{margin:0;color:#111;font-size:14px;direction:${dir};}
+.top{display:flex;align-items:center;gap:14px;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:10px;}
+.top img{width:70px;height:70px;object-fit:contain;}
+.cn-ar{font-size:20px;font-weight:800;line-height:1.3;}
+.cn-en{font-size:15px;font-weight:600;color:#444;direction:ltr;}
+.rtitle{text-align:center;font-size:22px;font-weight:800;letter-spacing:3px;margin:12px 0 16px;}
+.meta{display:flex;justify-content:space-between;gap:20px;margin-bottom:14px;line-height:1.9;}
+table{width:100%;border-collapse:collapse;margin-bottom:10px;}
+th,td{border:1px solid #bbb;padding:8px 10px;text-align:${en?'left':'right'};}
+th{background:#eee !important;font-weight:700;}
+.tot{margin-top:6px;margin-${en?'left':'right'}:auto;width:260px;border:2px solid #111;border-radius:8px;padding:8px 12px;display:flex;justify-content:space-between;font-weight:800;font-size:16px;background:#f4f4f4 !important;}
+.sign{display:flex;justify-content:space-between;align-items:flex-end;margin-top:40px;padding:0 30px;page-break-inside:avoid;}
+.sign>div{text-align:center;width:230px;}
+.sign img{width:150px;height:150px;object-fit:contain;}
+.sp{height:100px;}
+.lb{border-top:1px solid #111;padding-top:4px;font-size:12px;color:#444;margin-top:4px;}
+.bc{text-align:center;margin-top:24px;page-break-inside:avoid;}
+.bc img{width:300px;height:60px;max-width:100%;}
+.bc .bct{font-size:.9rem;letter-spacing:3px;font-weight:700;}
+</style></head><body>
+<div class="top">
+  ${logo?`<img src="${logo}">`:''}
+  <div><div class="cn-ar">${esc(cn.ar)}</div>${cn.en?`<div class="cn-en">${esc(cn.en)}</div>`:''}</div>
+</div>
+<div class="rtitle">${L.title}</div>
+<div class="meta">
+  <div><div>${L.no}: <b>${esc(x.number)}</b></div><div>${L.date}: <b>${esc(x.date)}</b></div></div>
+  <div><div>${L.company}: <b>${esc(x.companyName)||'—'}</b></div><div>${L.user}: <b>${esc(x.userName)||'—'}</b></div></div>
+</div>
+<table>
+  <thead><tr><th>${L.prod}</th><th>${L.qty}</th><th>${L.price}</th><th>${L.total}</th></tr></thead>
+  <tbody><tr><td>${esc(x.productName)||'—'}</td><td>${x.qty}</td><td>${x.unitPrice.toFixed(2)}</td><td><b>${x.total.toFixed(2)}</b></td></tr></tbody>
+</table>
+<div class="tot"><span>${L.total}</span><span>${x.total.toFixed(2)}</span></div>
+<div class="sign">
+  <div>${stamp?`<img src="${stamp}">`:'<div class="sp"></div>'}<div class="lb">${L.stamp}</div></div>
+  <div><div class="sp"></div><div class="lb">${L.sign}</div></div>
+</div>
+${Barcode.html(x.number)}
+</body></html>`;
+  },
+
+  /* إيصال شراء Roll 80mm */
+  buildRoll(x){
+    const cn = splitCompanyName(App.companyData.name);
+    const logo = App.companyData.logo || '';
+    const stamp = App.companyData.stamp || '';
+    const row = (l,v,strong)=>`<div class="r${strong?' s':''}"><span>${l}</span><b>${v}</b></div>`;
+
+    return `<!DOCTYPE html><html lang="en" dir="ltr"><head><meta charset="UTF-8">
+<title>Purchase ${esc(x.number)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>${ROLL_CSS}</style></head><body>
+  <div class="c">
+    ${logo?`<img class="logo" src="${logo}"><br>`:''}
+    <div class="cn-ar" dir="rtl">${esc(cn.ar)}</div>
+    ${cn.en?`<div class="cn-en">${esc(cn.en)}</div>`:''}
+    <div class="small">Reg. No: ${COMPANY_REG} &nbsp;|&nbsp; Tel: ${COMPANY_PHONE}</div>
+  </div>
+  <hr class="hr solid">
+  <div class="c title">PURCHASE RECEIPT</div>
+  <div class="c" dir="rtl" style="font-weight:700;margin-bottom:3px;">إيصال شراء</div>
+  <div class="meta small">
+    <div><span>Purchase No:</span><b>${esc(x.number)}</b></div>
+    <div><span>Date:</span><b>${esc(x.date)}</b></div>
+    <div><span>Company:</span><b dir="auto">${esc(x.companyName)||'—'}</b></div>
+    <div><span>User:</span><b dir="auto">${esc(x.userName)||'—'}</b></div>
+  </div>
+  <hr class="hr">
+  <div class="it">
+    <div class="nm" dir="auto">${esc(x.productName)||'—'}</div>
+    <div class="ln"><span>${x.qty} × ${x.unitPrice.toFixed(2)}</span><b>${x.total.toFixed(2)}</b></div>
+  </div>
+  <hr class="hr">
+  ${row('Qty',x.qty)}
+  ${row('Total',x.total.toFixed(2),true)}
+  <hr class="hr">
+  <div class="sig">
+    <div><div class="sp">${stamp?`<img class="stampimg" src="${stamp}">`:''}</div><div class="ln2">Company Stamp</div></div>
+    <div><div class="sp"></div><div class="ln2">Signature</div></div>
+  </div>
+  ${Barcode.html(x.number)}
+  <div class="c foot">Thank you — شكراً لكم</div>
+</body></html>`;
+  },
+
+  async printA4(id){
+    const x = this.allRows.find(r=>r.id===id);
+    if(!x) return;
+    await this.printHtml(this.buildA4(x));
+  },
+
+  async printRoll(id){
+    const x = this.allRows.find(r=>r.id===id);
+    if(!x) return;
+    const html = this.buildRoll(x);
+    // أندرويد: إرسال مباشر للطابعة الحرارية عبر البلوتوث (نفس آلية الفواتير)
+    if(/Android/i.test(navigator.userAgent)){ return InvoicesView.printRollRaw(html); }
+    await this.printHtml(html);
   }
+  
 };
 App.views.purchases = PurchasesView;
-
 
 
 /* =========================================================
@@ -4321,7 +4506,7 @@ App.views.invoices = InvoicesView;
    ReportsView
    ========================================================= */
 const ReportsView = {
-  pFrom:'', pTo:'', pRep:'', pSearch:'', pKind:'', prodData:null, cur:'users', reps:[], kindByName:{},
+  pFrom:'', pTo:'', pRep:'', pSearch:'', pKind:'', pPurSearch:'', prodData:null, cur:'users', reps:[], kindByName:{},
 
   async render(c){
     this.resetFilters();
@@ -4368,7 +4553,7 @@ head(title){
       </div>
     </div>
     ${isProd ? `<div class="rep-search-row rep-kind-row">${this.prodSearchBox()}${btns}</div>` : ''}
-    ${isPur  ? `<div class="rep-search-row rep-kind-row">${this.purKindSelect()}${btns}</div>` : ''}`;
+        ${isPur  ? `<div class="rep-search-row rep-kind-row">${this.purKindSelect()}${this.purSearchBox()}${btns}</div>` : ''}`;
   },
   /* قائمة النوع والمندوبين (لا تظهر للمندوب نفسه ولا في تقرير المنتجات) */
   repSelect(){
@@ -4389,6 +4574,11 @@ head(title){
       ${o('PUR','الشراء')}
       ${o('Dist','الشحنات')}
     </select>`;
+  },
+
+   purSearchBox(){
+    return `<input type="search" id="rPurSearch" placeholder="اسم الشركة أو المنتج..." value="${esc(this.pPurSearch)}"
+      onkeydown="if(event.key==='Enter'){ReportsView.apply();}" title="بحث">`;
   },
 
    prodSearchBox(){
@@ -4496,17 +4686,19 @@ head(title){
     if(r) this.pRep = r.value;
     const k = document.getElementById('rPurKind');
     if(k) this.pKind = k.value;
+    const ps = document.getElementById('rPurSearch');
+    if(ps) this.pPurSearch = ps.value;
     const s = document.getElementById('rProdSearch');
     if(s) this.pSearch = s.value;
     this.show(this.cur);
   },
 
   clear(){
-    this.pFrom=''; this.pTo=''; this.pRep=''; this.pSearch=''; this.pKind='';
+    this.pFrom=''; this.pTo=''; this.pRep=''; this.pSearch=''; this.pKind=''; this.pPurSearch='';
     this.show(this.cur);
   },
   resetFilters(){
-    this.pFrom=''; this.pTo=''; this.pRep=''; this.pSearch=''; this.pKind='';
+    this.pFrom=''; this.pTo=''; this.pRep=''; this.pSearch=''; this.pKind=''; this.pPurSearch='';
   },
     switchTab(type,btn){
     this.resetFilters();
@@ -4548,6 +4740,8 @@ head(title){
       chips.push([L.kind, tv(this.pKind==='PUR' ? 'الشراء' : this.pKind==='Dist' ? 'الشحنات' : 'الكل')]);
     if(this.cur==='products')
       chips.push([L.search, (this.pSearch||'').trim() || all]);
+      if(this.cur==='purchases')
+      chips.push([L.search, (this.pPurSearch||'').trim() || all]);
     const filtersHtml = chips.map(([k,v])=>`<div>${k}: <b>${esc(v)}</b></div>`).join('');
     const dir = en ? 'ltr' : 'rtl';
 
@@ -4733,9 +4927,14 @@ ${totals?`<div class="totals-box"><div class="totals-title">${L.totals}</div><di
         });
       }catch(e){}
 
-      const l = rows.map(M.purch.from)
+    const l = rows.map(M.purch.from)
         .filter(x=>this.repOk(x.userName))
         .filter(x=>!this.pKind || String(x.number||'').toLowerCase().startsWith(this.pKind.toLowerCase()))
+        .filter(x=>{
+          const q = (this.pPurSearch||'').trim().toLowerCase();
+          return !q || String(x.companyName||'').toLowerCase().includes(q)
+                    || String(x.productName||'').toLowerCase().includes(q);
+        })
         .map(x=>{
           const sale = r2(x.qty * (priceMap[x.productName]||0));
           return {...x, sale, profit:r2(sale - x.total)};
@@ -4872,7 +5071,7 @@ const I18N = {
     'فاتورة رقم:':'Invoice No.:','لا توجد منتجات':'No products',
     'إرسال PDF':'Send PDF','لا توجد شحنة':'No shipment',
     'البضاعة متوفرة':'The goods are available',
-    'إضافة شحنة':'Add Shipment',
+    'إضافة شحنة':'Add Shipment','حذف':'Delete','لا تملك صلاحية الحذف':'You do not have delete permission',
     'أســـم المـنتج':'Product Name',
     'العدد الإجمالي (الشحنة)':'Total Qty (Shipment)',
     'شحنة:':'Shipment:','اختر نوع الطباعة':'Choose print type',
@@ -4907,7 +5106,7 @@ const I18N = {
 
     // تثبيت التطبيق
     'تثبيت التطبيق':'Install App',
-    'كيف؟':'How?',
+    'كيف؟':'How?', 'اسم الشركة أو المنتج...':'Company or product name...',
     '📲 للتثبيت: مشاركة ⬆️ ← إضافة إلى الشاشة الرئيسية':'📲 To install: Share ⬆️ → Add to Home Screen',
     'لتثبيت التطبيق على الآيفون:':'To install the app on iPhone:',
     'اضغط زر المشاركة ⬆️ في سفاري':'Tap the Share button ⬆️ in Safari',
@@ -5025,11 +5224,14 @@ function guardMethods(obj, name, methods){
   });
 }
 
+
+
 guardMethods(UsersView,      'users',  ['saveNew','saveEdit','remove']);
 guardMethods(ProductsView,   'prod',   ['saveNew','saveEdit','remove','confirmStock']);
 guardMethods(SalePointsView, 'sp',     ['saveNew','saveEdit','returnShip','confirmReceive']);
 guardMethods(InvoicesView,   'inv',    ['cancelInvoice','remove']);
 guardMethods(InvoiceQuickPay,'qp',     ['save']);
+guardMethods(PurchasesView,  'pur',    ['remove']);
 
 /* =========================================================
    Startup
