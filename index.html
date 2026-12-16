@@ -557,17 +557,17 @@ background-position:12px 55%,17px 55%;background-size:5px 5px;background-repeat:
 
 .form-grid:has(#purFilterUser){
   grid-auto-flow:row;
-  grid-template-columns:minmax(0,1.4fr) minmax(0,.9fr) minmax(0,1fr) !important;
+  grid-template-columns:minmax(0,.7fr) minmax(0,1.2fr) minmax(0,.8fr) minmax(0,1fr) !important;
 }
 .form-grid:has(#purSearch):not(:has(#purFilterUser)){
-  grid-template-columns:minmax(0,1.4fr) minmax(0,.9fr) !important;
+  grid-template-columns:minmax(0,.7fr) minmax(0,1.2fr) minmax(0,.8fr) !important;
 }
-#purDate{min-width:0;width:100%;max-width:100%;}
+#purDate,#purKind{min-width:0;width:100%;max-width:100%;}
 @media (max-width:600px){
-  #purDate{padding:8px 2px;font-size:.68rem;}
+  #purDate,#purKind{padding:8px 2px;font-size:.68rem;}
 }
 @media (max-width:420px){
-  #purDate{padding:7px 1px;font-size:.62rem;}
+  #purDate,#purKind{padding:7px 1px;font-size:.62rem;}
 }
 @media print{
   #printableSale .table-card,
@@ -1072,8 +1072,8 @@ const API_CFG = {
   users:    {url:'https://script.google.com/macros/s/AKfycbwZHfRRcTef8XxQojGWRcCqLl9IVCNOXR25DhWff5Gl-Iv0gbJBRXZp_mxMRwcHpAJJ/exec',     token:TOKEN},
   products: {url:'https://script.google.com/macros/s/AKfycbwYBi-kI_7heR2GNoxCUKs9N-HWyQJUgkgBE04vGSWpEoJimgi-P1kNd9w5Awi9lpDM/exec',  token:TOKEN},
   invoices: {url:'https://script.google.com/macros/s/AKfycbwrUsczTrQR_CTcd46jFwSxNEWbkn-Z1NvEwS9eGmPIlnp-mYhsKUD93wr2lO941dw9/exec',  token:TOKEN},
-  purchases:{url:'https://script.google.com/macros/s/AKfycbznKnFWOX4L9zmCLJnDGzijW_fJc1F6ZqVTpUfrTfhxL33Vze6QtzoKNOtATCZZ_Wr1/exec', token:TOKEN},
-  salepoints:{url:'https://script.google.com/macros/s/AKfycbyJJOdHRv2oN1WZJEEHtfC7v0rhLd-X7P9I5FAa83heKm96IWTMplVQrj4zIwPNirst/exec', token:TOKEN},
+  purchases:{url:'https://script.google.com/macros/s/AKfycbzUJDZCUqxTlx7LYTOcIqHtjDjdRrKz2oGeP7Z2dwd3O_Dagq5HhllmhzCWX59807uy/exec', token:TOKEN},
+  salepoints:{url:'https://script.google.com/macros/s/AKfycbx6WnsUHww2V080PHPqpDd8b79Q5yfnkybK6UrgEEz6MBYiuisUwWorHUhBVYMuvVDB/exec', token:TOKEN},
   company:  {url:'https://script.google.com/macros/s/AKfycbwveXc-agvcCDbz7wci_ncaj5FmYishXUgvotP-0grSlRW3tkilZsBjoGu2sdrrOPbUjg/exec',   token:TOKEN}
 };
 
@@ -1981,8 +1981,7 @@ const PurchasesView = {
     });
   },
 
-  async render(c){
-    // جلب المندوبين (المستخدمون الذين لديهم نوع مندوب)
+    async render(c){
     let reps = [];
     try{
       reps = (await Sheet.list('users')).map(M.user.from).filter(u => u.repType);
@@ -1992,7 +1991,11 @@ const PurchasesView = {
 
     c.innerHTML = `
       ${headerTpl('المشتريات',ICONS.purchases)}
-<div class="form-grid" style="margin-bottom:5px;grid-template-columns:${isRep?'1fr 1fr':'1.4fr .9fr 1fr'};">
+<div class="form-grid" style="margin-bottom:5px;grid-template-columns:${isRep?' .7fr 1.2fr .8fr':' .7fr 1.2fr .8fr 1fr'};">
+  <select id="purKind" onchange="PurchasesView.applyFilters()">
+    <option value="PUR" selected>الشراء</option>
+    <option value="Sal">الشحنات</option>
+  </select>
   <input id="purSearch" placeholder="بحث برقم الشراء أو الشركة أو المنتج..." oninput="PurchasesView.applyFilters()">
   <input id="purDate" type="date" title="تاريخ الشراء" onchange="PurchasesView.applyFilters()">
   ${isRep?'':`
@@ -2036,27 +2039,25 @@ const PurchasesView = {
   
 
   /* تطبيق البحث النصي + الفلاتر محلياً (بدون أي طلب للخادم) */
-  async applyFilters(){
+ async applyFilters(){
     const q = (document.getElementById('purSearch')?.value||'').trim().toLowerCase();
-   const rf = parseRepFilter(document.getElementById('purFilterUser')?.value);
+    const rf = parseRepFilter(document.getElementById('purFilterUser')?.value);
     const filterUser = rf.user, filterKind = rf.kind;
     const dateQ = (document.getElementById('purDate')?.value||'').trim();
+    const kindQ = (document.getElementById('purKind')?.value||'').trim(); // 'Sal' | 'PUR'
 
     let list = this.allRows.slice();
 
-    // بحث نصي في رقم الشراء / الشركة / المنتج / المستخدم / التاريخ
-    if(q){
-      list = list.filter(x =>
-        String(x.number||'').toLowerCase().includes(q) ||
-        String(x.companyName||'').toLowerCase().includes(q) ||
-        String(x.productName||'').toLowerCase().includes(q) ||
-        String(x.userName||'').toLowerCase().includes(q) ||
-        String(x.date||'').toLowerCase().includes(q)
-      );
+    // فلتر النوع (افتراضي عند الفتح: الشحنات)
+    if(kindQ === 'Sal'){
+      list = list.filter(x => {
+        const n = String(x.number||'').toLowerCase();
+        return n.startsWith('sal') || n.startsWith('dist'); // دعم السجلات القديمة
+      });
+    }else if(kindQ){
+      list = list.filter(x => String(x.number||'').toLowerCase().startsWith(kindQ.toLowerCase()));
     }
-if(dateQ){
-  list = list.filter(x => String(x.date||'').slice(0,10) === dateQ);
-}
+
     // فلتر المندوب
     if(filterUser){
       list = list.filter(x => String(x.userName||'') === filterUser);
@@ -2108,7 +2109,7 @@ if(dateQ){
     if(!Auth.isManager()){alert('لا تملك صلاحية الحذف');return;}
     const x = this.allRows.find(r=>r.id===id);
     if(!x) return;
-    const isDist = String(x.number||'').toLowerCase().startsWith('dist');
+    const isShip = String(x.number||'').toLowerCase().startsWith('sal');
     const msg = `حذف سجل الشراء ${x.number}؟\nلن يتم تعديل المخزون${isDist?' ولا الشحنة':''}`;
     if(!await Dialog.confirm(msg)) return;
     await Sheet.del('purchases', id);
@@ -2289,6 +2290,9 @@ App.views.purchases = PurchasesView;
 /* =========================================================
    SalePointsView — نقاط البيع
    ========================================================= */
+/* =========================================================
+   SalePointsView — نقاط البيع  (النسخة المحدّثة)
+   ========================================================= */
 const SalePointsView = {
   list:[], reps:[], products:[], openId:null,
   canManage(){return Auth.isManager()||(Auth.currentUser&&Auth.currentUser.role==='accountant');},
@@ -2364,7 +2368,6 @@ const filterUser = rf.user, filterKind = rf.kind;
 const filterState = (document.getElementById('spFilterState')?.value||'').trim();
   let list = (this.list||[]).slice();
 
-  // بحث نصي: رقم الشحنة / اسم المندوب / التاريخ / الهاتف / الحالة
   if(q){
     list = list.filter(x =>
       String(x.number||'').toLowerCase().includes(q) ||
@@ -2377,12 +2380,9 @@ const filterState = (document.getElementById('spFilterState')?.value||'').trim()
 if(filterState){
   list = list.filter(x => String(x.state||'') === filterState);
 }
-  // فلتر المندوب
   if(filterUser){
     list = list.filter(x => String(x.userName||'') === filterUser);
   }
-
-  // فلتر النوع (يعتمد على نوع المندوب المخزن في الشحنة نفسها)
   if(filterKind && !Auth.isRep()){
     list = list.filter(x => String(x.userKind||'') === filterKind);
   }
@@ -2400,7 +2400,6 @@ renderRowsFiltered(list){
     return;
   }
   body.innerHTML=list.map(s=>{
-    // زر الاستلام: يظهر للمندوب صاحب الشحنة أو للمدير، فقط عندما تكون الحالة "استلام"
     const canReceive = s.state === 'استلام' &&
       (mgr || (Auth.isRep() && s.userName === Auth.currentUser.name));
 
@@ -2433,20 +2432,33 @@ if(cm){
   }).join('');
 },
 
-  async confirmReceive(id){
-    if(!await Dialog.confirm('تأكيد استلام الشحنة؟')) return;
-    await Sheet.update('salepoints',id,{SeyoufSalPontStat:'مستلم'});
-    await this.load();
-  },
-  async createNew(){
-    if(!this.canManage()) return;
-    this.reps=(await Sheet.list('users')).map(M.user.from).filter(u=>u.repType);
-    this.products=await ProductsView.fetch();
-    if(!this.reps.length){alert('لا يوجد مندوبون. أضف مستخدماً بنوع مندوب أولاً');return;}
-    if(!this.products.length){alert('لا توجد منتجات');return;}
-    document.getElementById('spTable').style.display='none';
-    document.getElementById('spBar').style.display='none';
-    document.getElementById('spDetail').innerHTML=`
+async confirmReceive(id){
+  if(!await Dialog.confirm('تأكيد استلام الشحنة؟')) return;
+  await Sheet.update('salepoints',id,{SeyoufSalPontStat:'مستلم'});
+  await this.load();
+},
+
+/* ========== شحنة جديدة: قائمة منتجات حقيقية (Select) ========== */
+async createNew(){
+  if(!this.canManage()) return;
+
+  Loader.show('جارٍ تحميل بيانات الشحنة...');
+  try{
+    this.reps = (await Sheet.list('users')).map(M.user.from).filter(u=>u.repType);
+    this.products = await ProductsView.fetch();
+  }catch(e){
+    Loader.hide();
+    alert('تعذر تحميل البيانات: ' + (e.message||e));
+    return;
+  }
+  Loader.hide();
+
+  if(!this.reps.length){alert('لا يوجد مندوبون. أضف مستخدماً بنوع مندوب أولاً');return;}
+  if(!this.products.length){alert('لا توجد منتجات');return;}
+
+  document.getElementById('spTable').style.display='none';
+  document.getElementById('spBar').style.display='none';
+  document.getElementById('spDetail').innerHTML=`
       <div class="detail-card">
         <h3 style="color:var(--primary-dark);margin:0 0 14px;">شحنة جديدة</h3>
       <div class="form-grid" style="grid-template-columns:minmax(0,1fr);max-width:100%;overflow:hidden;">
@@ -2455,9 +2467,6 @@ if(cm){
     ${this.reps.map(u=>`<option value="${esc(u.id)}">${esc(u.name)} — ${repTypeLabel(u.repType)} — ${esc(u.phone)}</option>`).join('')}
   </select>
 </div>
-        <datalist id="spProdList">
-          ${this.products.map(p=>`<option value="${esc(p.name)}">${esc(p.company)} (متاح: ${p.quantity})</option>`).join('')}
-        </datalist>
         <div style="display:flex;justify-content:space-between;align-items:center;margin:16px 0 8px;gap:10px;">
           <h4 style="margin:0;color:var(--primary-dark);">المنتجات</h4>
           <button class="btn btn-primary" onclick="SalePointsView.addRow()">${ICONS.plus} إضافة منتج</button>
@@ -2478,186 +2487,234 @@ if(cm){
           <button class="btn btn-cancel" onclick="SalePointsView.cancelNew()">إلغاء</button>
         </div>
       </div>`;
-    this.addRow();
-  },
-  cancelNew(){
-    document.getElementById('spDetail').innerHTML='';
-    document.getElementById('spTable').style.display='';
-    document.getElementById('spBar').style.display='';
-  },
-  addRow(){
-    const tr=document.createElement('tr');
-    tr.innerHTML=`
-      <td><input class="sp-name" list="spProdList" placeholder="ابحث عن منتج..." autocomplete="off" oninput="SalePointsView.onNameInput(this)"><div class="item-note"></div></td>
+  this.addRow();
+},
+
+cancelNew(){
+  document.getElementById('spDetail').innerHTML='';
+  document.getElementById('spTable').style.display='';
+  document.getElementById('spBar').style.display='';
+},
+
+addRow(){
+  const tr=document.createElement('tr');
+  const opts = this.products.map(p=>
+    `<option value="${esc(p.name)}" data-price="${p.price}" data-qty="${p.quantity}">${esc(p.name)} — ${esc(p.company)} (متاح: ${p.quantity})</option>`
+  ).join('');
+  tr.innerHTML=`
+      <td>
+        <select class="sp-name" onchange="SalePointsView.onNameInput(this)">
+          <option value="">— اختر منتجاً —</option>
+          ${opts}
+        </select>
+        <div class="item-note"></div>
+      </td>
       <td><input type="number" class="item-price" value="0" readonly></td>
       <td><input type="number" class="item-qty" value="1" min="1" oninput="SalePointsView.recalc()"></td>
       <td class="item-total"><b>0</b></td>
       <td><button class="btn btn-delete btn-sm" onclick="this.closest('tr').remove();SalePointsView.recalc()">${ICONS.trash}</button></td>`;
-    document.getElementById('spItems').appendChild(tr);
-  },
+  document.getElementById('spItems').appendChild(tr);
+  this.recalc();
+},
 
-    onNameInput(el){
-    const nm = el.value.trim();
-    // نفحص فقط إذا كان النص يطابق منتجاً موجوداً في القائمة
-    if(nm && this.products.some(p=>p.name===nm)){
-      const tr = el.closest('tr');
-      const dup = [...document.querySelectorAll('#spItems tr')].some(r=>{
-        if(r===tr) return false;
-        const o = r.querySelector('.sp-name');
-        return o && o.value.trim()===nm;
-      });
-      if(dup){
-        alert('هذا المنتج موجود في الشحنة، أضف كمية فقط');
-        el.value = '';
-        tr.querySelector('.item-qty').value = 1;
-      }
-    }
+/* منع تكرار المنتج في نفس الشحنة */
+onNameInput(el){
+  const nm = String(el.value||'').trim();
+  const tr = el.closest('tr');
+  if(!nm){
+    tr.querySelector('.item-price').value = 0;
     this.recalc();
-  },
+    return;
+  }
+  const dup = [...document.querySelectorAll('#spItems tr')].some(r=>{
+    if(r===tr) return false;
+    const o = r.querySelector('.sp-name');
+    return o && String(o.value||'').trim()===nm;
+  });
+  if(dup){
+    alert('هذا المنتج موجود في الشحنة، أضف كمية فقط');
+    el.value = '';
+    tr.querySelector('.item-price').value = 0;
+  }
+  this.recalc();
+},
 
-  recalc(){
-    let qty=0,sum=0,bad=false;
-    document.querySelectorAll('#spItems tr').forEach(tr=>{
-      const nm=tr.querySelector('.sp-name').value.trim();
-      const p=this.products.find(x=>x.name===nm);
-      const q=num(tr.querySelector('.item-qty').value),price=p?p.price:0;
-      let msg='';
-      if(nm&&!p) msg='اختر منتجاً من القائمة';
-      else if(p&&q>p.quantity) msg=`الكمية المتاحة أقل (المتاح: ${p.quantity})`;
-      if(msg) bad=true;
-      tr.querySelector('.item-note').textContent=msg;
-      tr.querySelector('.item-price').value=price;
-      tr.querySelector('.item-total').innerHTML=`<b>${(price*q).toFixed(2)}</b>`;
-      if(p){qty+=q;sum+=price*q;}
-    });
-    document.getElementById('spTotalQty').textContent=qty;
-    document.getElementById('spTotalAmt').textContent=sum.toFixed(2);
-    const b=document.getElementById('spSaveBtn');
-    if(b){b.disabled=bad;b.style.opacity=bad?.55:1;}
-  },
-  async saveNew(){
-    const rep=this.reps.find(u=>u.id===document.getElementById('spRep').value);
-    if(!rep){alert('اختر المندوب');return;}
-        const names = [...document.querySelectorAll('#spItems .sp-name')].map(i=>i.value.trim()).filter(Boolean);
-    const dupName = names.find((n,i)=>names.indexOf(n)!==i);
-    if(dupName){alert(`المنتج "${dupName}" مكرر في الشحنة، أضف كمية فقط`);return;}
-    
-    const map=new Map();
-    document.querySelectorAll('#spItems tr').forEach(tr=>{
-      const p=this.products.find(x=>x.name===tr.querySelector('.sp-name').value.trim());
-      const q=num(tr.querySelector('.item-qty').value);
-      if(!p||q<=0) return;
-      map.set(p.id,{p,qty:(map.get(p.id)?.qty||0)+q});
-    });
-    const items=[...map.values()];
-    if(!items.length){alert('أضف منتجاً واحداً على الأقل');return;}
-    const over=items.find(i=>i.qty>i.p.quantity);
-    if(over){alert(`الكمية المطلوبة من "${over.p.name}" (${over.qty}) تتجاوز المتاح (${over.p.quantity})`);return;}
-    const nm=i=>String(i.p.name).replace(/,/g,'،');
-     const saved = await Sheet.add('salepoints',{
-      SeyoufSalPontDate:todayStr(),
-      SeyoufSalPontUser:rep.name,
-      SeyoufSalPontUserKind:KIND_LABEL[rep.repType||''],
-      SeyoufSalPontUserPhone:rep.phone,
-      SeyoufSalPontProd:items.map(nm).join(','),
-      SeyoufSalPontQntyGive:items.map(i=>i.qty).join(','),
-      SeyoufSalPontSalPurch:items.map(i=>i.p.purch).join(','),
-      SeyoufSalPontSalTotalPurch:items.map(i=>i.p.purch*i.qty).join(','),
-      SeyoufSalPontSalPrice:items.map(i=>i.p.price).join(','),
-      SeyoufSalPontQny:items.map(i=>i.qty).join(','),
-      SeyoufSalPontAmount:items.map(i=>i.p.price*i.qty).join(','),
-      SeyoufSalPontTotalQnt:items.reduce((s,i)=>s+i.qty,0),
-      SeyoufSalPontTotal:items.reduce((s,i)=>s+i.qty*i.p.price,0),
-      SeyoufSalPontStat:'استلام'
-    });
-        // تسجيل الشحنة في المشتريات: سجل لكل منتج، ورقمه هو رقم الشحنة (Dist...)
-   const shipNo = saved && saved.SeyoufSalPontNO;
-    const purchIds = [];   // سجلات المشتريات التي أُضيفت
-    const adjusted = [];   // المنتجات التي خُصم مخزونها
-    try{
-      for(const i of items){
-        const pr = await Sheet.add('purchases',{
-          SeyoufPurchNo:shipNo,
-          SeyoufPurchDate:todayStr(),
-          SeyoufPurchCompany:i.p.company||'',
-          SeyoufPurchUser:rep.name,
-          SeyoufPurchProd:i.p.name||'',
-          SeyoufPurchQnty:i.qty,
-          SeyoufPurchPrice:i.p.purch,
-          SeyoufPurchAmount:i.qty*i.p.purch
-        });
-        if(pr && pr.SeyoufPurchID) purchIds.push(pr.SeyoufPurchID);
-      }
-      for(const i of items){
-        await Sheet.adjust('products',i.p.id,{SeyoufProdQnty:-i.qty,SeyoufProdSpend:i.qty});
-        adjusted.push(i);
-      }
-    }catch(e){
-      // فشلت إحدى الخطوات: تراجع عن كل ما تم حتى لا تبقى بيانات ناقصة
-      const q = {quiet:true};
-      for(const i of adjusted){
-        try{ await Api.call('products','adjust',{id:i.p.id,deltas:{SeyoufProdQnty:i.qty,SeyoufProdSpend:-i.qty}},q); }catch(e2){}
-      }
-      for(const pid of purchIds){
-        try{ await Api.call('purchases','delete',{id:pid},q); }catch(e2){}
-      }
-      if(saved && saved.SeyoufSalPontID){
-        try{ await Api.call('salepoints','delete',{id:saved.SeyoufSalPontID},q); }catch(e2){}
-      }
-      alert('تعذر حفظ الشحنة، تم التراجع عن العملية');
-      return;
+recalc(){
+  let qty=0,sum=0,bad=false;
+  document.querySelectorAll('#spItems tr').forEach(tr=>{
+    const sel = tr.querySelector('.sp-name');
+    const opt = sel.selectedOptions[0];
+    const p = (opt && opt.value)
+      ? {name:opt.value, price:num(opt.dataset.price), quantity:num(opt.dataset.qty)}
+      : null;
+    const q = num(tr.querySelector('.item-qty').value);
+    const price = p ? p.price : 0;
+    let msg='';
+    if(!p) msg='اختر منتجاً من القائمة';
+    else if(q > p.quantity) msg=`الكمية المتاحة أقل (المتاح: ${p.quantity})`;
+    if(msg) bad=true;
+    tr.querySelector('.item-note').textContent=msg;
+    tr.querySelector('.item-price').value=price;
+    tr.querySelector('.item-total').innerHTML=`<b>${(price*q).toFixed(2)}</b>`;
+    if(p){qty+=q;sum+=price*q;}
+  });
+  document.getElementById('spTotalQty').textContent=qty;
+  document.getElementById('spTotalAmt').textContent=sum.toFixed(2);
+  const b=document.getElementById('spSaveBtn');
+  if(b){b.disabled=bad;b.style.opacity=bad?.55:1;}
+},
+
+async saveNew(){
+  const rep=this.reps.find(u=>u.id===document.getElementById('spRep').value);
+  if(!rep){alert('اختر المندوب');return;}
+  const names = [...document.querySelectorAll('#spItems .sp-name')].map(i=>String(i.value||'').trim()).filter(Boolean);
+  const dupName = names.find((n,i)=>names.indexOf(n)!==i);
+  if(dupName){alert(`المنتج "${dupName}" مكرر في الشحنة، أضف كمية فقط`);return;}
+
+  const map=new Map();
+  document.querySelectorAll('#spItems tr').forEach(tr=>{
+    const sel = tr.querySelector('.sp-name');
+    const p=this.products.find(x=>x.name===String(sel.value||'').trim());
+    const q=num(tr.querySelector('.item-qty').value);
+    if(!p||q<=0) return;
+    map.set(p.id,{p,qty:(map.get(p.id)?.qty||0)+q});
+  });
+  const items=[...map.values()];
+  if(!items.length){alert('أضف منتجاً واحداً على الأقل');return;}
+  const over=items.find(i=>i.qty>i.p.quantity);
+  if(over){alert(`الكمية المطلوبة من "${over.p.name}" (${over.qty}) تتجاوز المتاح (${over.p.quantity})`);return;}
+  const nm=i=>String(i.p.name).replace(/,/g,'،');
+
+  const saved = await Sheet.add('salepoints',{
+    SeyoufSalPontDate:todayStr(),
+    SeyoufSalPontUser:rep.name,
+    SeyoufSalPontUserKind:KIND_LABEL[rep.repType||''],
+    SeyoufSalPontUserPhone:rep.phone,
+    SeyoufSalPontProd:items.map(nm).join(','),
+    SeyoufSalPontQntyGive:items.map(i=>i.qty).join(','),
+    SeyoufSalPontSalPurch:items.map(i=>i.p.purch).join(','),
+    SeyoufSalPontSalTotalPurch:items.map(i=>i.p.purch*i.qty).join(','),
+    SeyoufSalPontSalPrice:items.map(i=>i.p.price).join(','),
+    SeyoufSalPontQny:items.map(i=>i.qty).join(','),
+    SeyoufSalPontAmount:items.map(i=>i.p.price*i.qty).join(','),
+    SeyoufSalPontTotalQnt:items.reduce((s,i)=>s+i.qty,0),
+    SeyoufSalPontTotal:items.reduce((s,i)=>s+i.qty*i.p.price,0),
+    SeyoufSalPontStat:'استلام'
+  });
+
+    // ===== رقم الشحنة في شيت الشحنات: Sal- =====
+    let shipNo = String(saved?.SeyoufSalPontNO || '').trim();
+    if(!shipNo && saved?.SeyoufSalPontID){
+      try{
+        const fresh = await Sheet.get('salepoints', saved.SeyoufSalPontID);
+        shipNo = String(fresh?.SeyoufSalPontNO || '').trim();
+      }catch(e){}
     }
-    await this.render(document.getElementById('viewContainer'));
-    alert('تم حفظ الشحنة');
-  },
-  async returnShip(id){
-    if(!this.canManage()) return;
-    if(!await Dialog.confirm('إرجاع الكميات المتبقية إلى المخزون وتصفية الشحنة؟')) return;
-    const r=await Api.call('salepoints','returnShip',{id});
-    const prods=(await Sheet.list('products')).map(M.prod.from);
-    for(const it of r.items){
-      if(!(it.qty>0)) continue;
-      const p=prods.find(x=>String(x.name).replace(/,/g,'،')===it.name);
-      if(p) await Sheet.adjust('products',p.id,{SeyoufProdQnty:it.qty,SeyoufProdSpend:-it.qty});
+    if(!shipNo){
+      // احتياطي مطابق لصيغة السكربت (لا Dist- هنا)
+      shipNo = 'Sal-' + String(saved?.SeyoufSalPontID || '')
+                          .replace(/^Sal-/i,'').slice(-6).toUpperCase();
+      try{
+        await Sheet.update('salepoints', saved.SeyoufSalPontID, {SeyoufSalPontNO: shipNo});
+      }catch(e){}
     }
-    await this.load();
-  },
 
-    /* ================= تعديل الشحنة ================= */
-  editing:null,
-  async editShip(id){
-    if(!Auth.isManager()) return;
-    let row;
-    try{ row = await Sheet.get('salepoints',id); }catch(e){ return; }
-    if(!row){alert('الشحنة غير موجودة');return;}
-    const s = M.salep.from(row);
-    if(s.state==='مرجع'){alert('لا يمكن تعديل شحنة مرجعة');return;}
-    try{ this.products = await ProductsView.fetch(); }catch(e){ return; }
-    this.editing = s;
-    this.removed = [];
+    // ===== رقم التوزيع في المشتريات: Dist- =====
+  const distNo = shipNo;
 
-    document.getElementById('spTable').style.display='none';
-    document.getElementById('spBar').style.display='none';
+  const purchIds = [];
+  const adjusted = [];
+  try{
+    for(const i of items){
+      const pr = await Sheet.add('purchases',{
+        SeyoufPurchNo: distNo,         // ← Dist-... صريح
+        SeyoufPurchDate: todayStr(),
+        SeyoufPurchCompany: i.p.company || '',
+        SeyoufPurchUser: rep.name,
+        SeyoufPurchProd: i.p.name || '',
+        SeyoufPurchQnty: i.qty,
+        SeyoufPurchPrice: i.p.purch,
+        SeyoufPurchAmount: i.qty * i.p.purch
+      });
+      if(pr && pr.SeyoufPurchID) purchIds.push(pr.SeyoufPurchID);
+      const gotNo = String(pr?.SeyoufPurchNo || '').trim();
+      if(gotNo && gotNo.toLowerCase().startsWith('pur')){
+    await Sheet.update('purchases', pr.SeyoufPurchID, {SeyoufPurchNo: distNo});
+      }
+    }
+    for(const i of items){
+      await Sheet.adjust('products', i.p.id, {SeyoufProdQnty:-i.qty, SeyoufProdSpend:i.qty});
+      adjusted.push(i);
+    }
+  }catch(e){
+    const q = {quiet:true};
+    for(const i of adjusted){
+      try{
+        await Api.call('products','adjust',
+          {id:i.p.id, deltas:{SeyoufProdQnty:i.qty, SeyoufProdSpend:-i.qty}}, q);
+      }catch(e2){}
+    }
+    for(const pid of purchIds){
+      try{ await Api.call('purchases','delete',{id:pid}, q); }catch(e2){}
+    }
+    if(saved && saved.SeyoufSalPontID){
+      try{ await Api.call('salepoints','delete',{id:saved.SeyoufSalPontID}, q); }catch(e2){}
+    }
+    alert('تعذر حفظ الشحنة، تم التراجع عن العملية');
+    return;
+  }
+  await this.render(document.getElementById('viewContainer'));
+  alert('تم حفظ الشحنة');
+},
 
-    const rows = s.items.map((it,i)=>{
-      const sold = it.give - it.qty;
-      const p = this.products.find(x=>String(x.name).replace(/,/g,'،')===it.name);
-      return `<tr data-name="${esc(it.name)}" data-sold="${sold}" data-old="${it.give}" data-price="${it.price}"
-                  data-avail="${p?p.quantity:0}" data-found="${p?1:0}">
-        <td>${esc(it.name)}<div class="item-note"></div>
-            <div style="font-size:.72rem;color:var(--text-muted);">المتاح في المخزون: ${p?p.quantity:'—'}</div></td>
-        <td>${it.price}</td>
-        <td>${sold}</td>
-        <td><input type="number" class="ed-give" value="${it.give}" min="${sold}" oninput="SalePointsView.recalcEdit()"></td>
-        <td class="ed-rem">${it.qty}</td>
-        <td class="ed-total"><b>${(it.price*sold).toFixed(2)}</b></td>
-        <td>${sold===0
-          ? `<button class="btn btn-delete btn-sm" title="حذف المنتج من الشحنة" onclick="SalePointsView.removeEditRow(this)">${ICONS.trash}</button>`
-          : '—'}</td>
-      </tr>`;
-    }).join('');
+async returnShip(id){
+  if(!this.canManage()) return;
+  if(!await Dialog.confirm('إرجاع الكميات المتبقية إلى المخزون وتصفية الشحنة؟')) return;
+  const r=await Api.call('salepoints','returnShip',{id});
+  const prods=(await Sheet.list('products')).map(M.prod.from);
+  for(const it of r.items){
+    if(!(it.qty>0)) continue;
+    const p=prods.find(x=>String(x.name).replace(/,/g,'،')===it.name);
+    if(p) await Sheet.adjust('products',p.id,{SeyoufProdQnty:it.qty,SeyoufProdSpend:-it.qty});
+  }
+  await this.load();
+},
 
-    document.getElementById('spDetail').innerHTML = `
+/* ================= تعديل الشحنة ================= */
+editing:null,
+async editShip(id){
+  if(!Auth.isManager()) return;
+  let row;
+  try{ row = await Sheet.get('salepoints',id); }catch(e){ return; }
+  if(!row){alert('الشحنة غير موجودة');return;}
+  const s = M.salep.from(row);
+  if(s.state==='مرجع'){alert('لا يمكن تعديل شحنة مرجعة');return;}
+  try{ this.products = await ProductsView.fetch(); }catch(e){ return; }
+  this.editing = s;
+  this.removed = [];
+
+  document.getElementById('spTable').style.display='none';
+  document.getElementById('spBar').style.display='none';
+
+  const rows = s.items.map((it,i)=>{
+    const sold = it.give - it.qty;
+    const p = this.products.find(x=>String(x.name).replace(/,/g,'،')===it.name);
+    return `<tr data-name="${esc(it.name)}" data-sold="${sold}" data-old="${it.give}" data-price="${it.price}"
+                data-avail="${p?p.quantity:0}" data-found="${p?1:0}">
+      <td>${esc(it.name)}<div class="item-note"></div>
+          <div style="font-size:.72rem;color:var(--text-muted);">المتاح في المخزون: ${p?p.quantity:'—'}</div></td>
+      <td>${it.price}</td>
+      <td>${sold}</td>
+      <td><input type="number" class="ed-give" value="${it.give}" min="${sold}" oninput="SalePointsView.recalcEdit()"></td>
+      <td class="ed-rem">${it.qty}</td>
+      <td class="ed-total"><b>${(it.price*sold).toFixed(2)}</b></td>
+      <td>${sold===0
+        ? `<button class="btn btn-delete btn-sm" title="حذف المنتج من الشحنة" onclick="SalePointsView.removeEditRow(this)">${ICONS.trash}</button>`
+        : '—'}</td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('spDetail').innerHTML = `
       <div class="detail-card">
         <h3 style="color:var(--primary-dark);margin:0 0 6px;">تعديل الشحنة ${esc(s.number)}</h3>
         <p style="color:var(--text-muted);font-size:.82rem;margin-bottom:12px;">
@@ -2680,131 +2737,130 @@ if(cm){
           <button class="btn btn-cancel" onclick="SalePointsView.cancelEdit()">إلغاء</button>
         </div>
       </div>`;
-    this.recalcEdit();
-  },
+  this.recalcEdit();
+},
 
-  cancelEdit(){
-    this.editing = null;
-    this.removed = [];
-    document.getElementById('spDetail').innerHTML='';
-    document.getElementById('spTable').style.display='';
-    document.getElementById('spBar').style.display='';
-  },
+cancelEdit(){
+  this.editing = null;
+  this.removed = [];
+  document.getElementById('spDetail').innerHTML='';
+  document.getElementById('spTable').style.display='';
+  document.getElementById('spBar').style.display='';
+},
 
-    removeEditRow(btn){
-    const tr = btn.closest('tr');
-    if(document.querySelectorAll('#spEditItems tr').length<=1){
-      alert('لا يمكن حذف كل المنتجات، استخدم "إرجاع الشحنة"');
-      return;
-    }
-    if(!this.removed) this.removed=[];
-    this.removed.push(tr.dataset.name);
-    tr.remove();
-    this.recalcEdit();
-  },
+removeEditRow(btn){
+  const tr = btn.closest('tr');
+  if(document.querySelectorAll('#spEditItems tr').length<=1){
+    alert('لا يمكن حذف كل المنتجات، استخدم "إرجاع الشحنة"');
+    return;
+  }
+  if(!this.removed) this.removed=[];
+  this.removed.push(tr.dataset.name);
+  tr.remove();
+  this.recalcEdit();
+},
 
-  recalcEdit(){
-    let give=0, rem=0, amt=0, bad=false;
-    document.querySelectorAll('#spEditItems tr').forEach(tr=>{
-      const sold=num(tr.dataset.sold), old=num(tr.dataset.old), price=num(tr.dataset.price);
-      const avail=num(tr.dataset.avail), found=tr.dataset.found==='1';
-      const ng=num(tr.querySelector('.ed-give').value);
-      const delta=ng-old, r=ng-sold;
-      let msg='';
-      if(ng<sold) msg=`لا يمكن أن تقل الكمية عن المصروف (${sold})`;
-      else if(delta!==0 && !found) msg='المنتج غير موجود في المخزون';
-      else if(delta>avail) msg=`الكمية المتاحة في المخزون أقل (المتاح: ${avail})`;
-      if(msg) bad=true;
-      tr.querySelector('.item-note').textContent=msg;
-      tr.querySelector('.ed-rem').textContent=r;
-      tr.querySelector('.ed-total').innerHTML=`<b>${(sold*price).toFixed(2)}</b>`;
-      give+=ng; rem+=r; amt+=sold*price;
-    });
-    document.getElementById('edTotalGive').textContent=give;
-    document.getElementById('edTotalRem').textContent=rem;
-    document.getElementById('edTotalAmt').textContent=amt.toFixed(2);
-    const b=document.getElementById('spEditSave');
-    if(b){b.disabled=bad;b.style.opacity=bad?.55:1;}
-  },
+recalcEdit(){
+  let give=0, rem=0, amt=0, bad=false;
+  document.querySelectorAll('#spEditItems tr').forEach(tr=>{
+    const sold=num(tr.dataset.sold), old=num(tr.dataset.old), price=num(tr.dataset.price);
+    const avail=num(tr.dataset.avail), found=tr.dataset.found==='1';
+    const ng=num(tr.querySelector('.ed-give').value);
+    const delta=ng-old, r=ng-sold;
+    let msg='';
+    if(ng<sold) msg=`لا يمكن أن تقل الكمية عن المصروف (${sold})`;
+    else if(delta!==0 && !found) msg='المنتج غير موجود في المخزون';
+    else if(delta>avail) msg=`الكمية المتاحة في المخزون أقل (المتاح: ${avail})`;
+    if(msg) bad=true;
+    tr.querySelector('.item-note').textContent=msg;
+    tr.querySelector('.ed-rem').textContent=r;
+    tr.querySelector('.ed-total').innerHTML=`<b>${(sold*price).toFixed(2)}</b>`;
+    give+=ng; rem+=r; amt+=sold*price;
+  });
+  document.getElementById('edTotalGive').textContent=give;
+  document.getElementById('edTotalRem').textContent=rem;
+  document.getElementById('edTotalAmt').textContent=amt.toFixed(2);
+  const b=document.getElementById('spEditSave');
+  if(b){b.disabled=bad;b.style.opacity=bad?.55:1;}
+},
 
-    async saveEdit(){
-    const s0=this.editing;
-    if(!s0 || !Auth.isManager()) return;
-    const gives={};
-    document.querySelectorAll('#spEditItems tr').forEach(tr=>{
-      gives[tr.dataset.name]=num(tr.querySelector('.ed-give').value);
-    });
-    const removed=this.removed||[];
+async saveEdit(){
+  const s0=this.editing;
+  if(!s0 || !Auth.isManager()) return;
+  const gives={};
+  document.querySelectorAll('#spEditItems tr').forEach(tr=>{
+    gives[tr.dataset.name]=num(tr.querySelector('.ed-give').value);
+  });
+  const removed=this.removed||[];
 
-    Loader.show('جارٍ حفظ التعديل...');
-    try{
-      const row = await Sheet.get('salepoints',s0.id);
-      if(!row){alert('الشحنة غير موجودة');return;}
-      const fresh = M.salep.from(row);
-      if(fresh.state==='مرجع'){alert('لا يمكن تعديل شحنة مرجعة');return;}
-      const prods = await ProductsView.fetch();
-      const findP = it=>prods.find(x=>String(x.name).replace(/,/g,'،')===it.name);
+  Loader.show('جارٍ حفظ التعديل...');
+  try{
+    const row = await Sheet.get('salepoints',s0.id);
+    if(!row){alert('الشحنة غير موجودة');return;}
+    const fresh = M.salep.from(row);
+    if(fresh.state==='مرجع'){alert('لا يمكن تعديل شحنة مرجعة');return;}
+    const prods = await ProductsView.fetch();
+    const findP = it=>prods.find(x=>String(x.name).replace(/,/g,'،')===it.name);
 
-      const changes=[];
-      let removedAny=false;
-      const items=[];
-      fresh.items.forEach(it=>{
-        if(removed.includes(it.name)){
-          if(it.give!==it.qty) throw {custom:`لا يمكن حذف "${it.name}" لأنه صُرف منه في فواتير`};
-          removedAny=true;
-          if(it.give>0){
-            const p=findP(it);
-            if(!p) throw {custom:`المنتج "${it.name}" غير موجود في المخزون`};
-            changes.push({p,delta:-it.give});
-          }
-          return;
-        }
-        if(gives[it.name]===undefined) throw {custom:'تغيّرت الشحنة، أعد فتح التعديل'};
-        const give=gives[it.name], delta=give-it.give, qty=it.qty+delta;
-        if(qty<0) throw {custom:`لا يمكن أن تقل كمية "${it.name}" عن المصروف (${it.give-it.qty})`};
-        if(delta!==0){
+    const changes=[];
+    let removedAny=false;
+    const items=[];
+    fresh.items.forEach(it=>{
+      if(removed.includes(it.name)){
+        if(it.give!==it.qty) throw {custom:`لا يمكن حذف "${it.name}" لأنه صُرف منه في فواتير`};
+        removedAny=true;
+        if(it.give>0){
           const p=findP(it);
           if(!p) throw {custom:`المنتج "${it.name}" غير موجود في المخزون`};
-          if(delta>p.quantity) throw {custom:`الكمية المتاحة من "${it.name}" (${p.quantity}) أقل من الزيادة (${delta})`};
-          changes.push({p,delta});
+          changes.push({p,delta:-it.give});
         }
-        items.push({...it,give,qty});
-      });
-      if(!items.length) throw {custom:'لا يمكن حذف كل المنتجات، استخدم "إرجاع الشحنة"'};
-      if(!changes.length && !removedAny){alert('لم يتم تغيير أي كمية');return;}
-
-      const totalQty = items.reduce((a,i)=>a+i.qty,0);
-      let state = fresh.state;
-      if(state==='مستلم' && totalQty<=0) state='نفاد';
-      else if(state==='نفاد' && totalQty>0) state='مستلم';
-
-      await Sheet.update('salepoints',s0.id,{
-        SeyoufSalPontProd: items.map(i=>String(i.name).replace(/,/g,'،')).join(','),
-        SeyoufSalPontQntyGive: items.map(i=>i.give).join(','),
-        SeyoufSalPontSalPurch: items.map(i=>i.purch).join(','),
-        SeyoufSalPontSalPrice: items.map(i=>i.price).join(','),
-        SeyoufSalPontQny: items.map(i=>i.qty).join(','),
-        SeyoufSalPontSalTotalPurch: items.map(i=>i.purch*i.qty).join(','),
-        SeyoufSalPontAmount: items.map(i=>i.price*i.qty).join(','),
-        SeyoufSalPontTotalQnt: totalQty,
-        SeyoufSalPontTotal: items.reduce((a,i)=>a+i.price*i.qty,0),
-        SeyoufSalPontStat: state
-      });
-      // زيادة → ينقص من المنتج | نقصان أو حذف → يرجع إلى المنتج
-      for(const c of changes){
-        await Sheet.adjust('products',c.p.id,{SeyoufProdQnty:-c.delta,SeyoufProdSpend:c.delta});
+        return;
       }
-      this.editing=null; this.removed=[];
-      Loader.hide();
-      await this.render(document.getElementById('viewContainer'));
-      alert('تم تعديل الشحنة');
-      return;
-    }catch(e){
-      if(e && e.custom) alert(e.custom);
-    }finally{
-      if(Loader.n>0) Loader.hide();
+      if(gives[it.name]===undefined) throw {custom:'تغيّرت الشحنة، أعد فتح التعديل'};
+      const give=gives[it.name], delta=give-it.give, qty=it.qty+delta;
+      if(qty<0) throw {custom:`لا يمكن أن تقل كمية "${it.name}" عن المصروف (${it.give-it.qty})`};
+      if(delta!==0){
+        const p=findP(it);
+        if(!p) throw {custom:`المنتج "${it.name}" غير موجود في المخزون`};
+        if(delta>p.quantity) throw {custom:`الكمية المتاحة من "${it.name}" (${p.quantity}) أقل من الزيادة (${delta})`};
+        changes.push({p,delta});
+      }
+      items.push({...it,give,qty});
+    });
+    if(!items.length) throw {custom:'لا يمكن حذف كل المنتجات، استخدم "إرجاع الشحنة"'};
+    if(!changes.length && !removedAny){alert('لم يتم تغيير أي كمية');return;}
+
+    const totalQty = items.reduce((a,i)=>a+i.qty,0);
+    let state = fresh.state;
+    if(state==='مستلم' && totalQty<=0) state='نفاد';
+    else if(state==='نفاد' && totalQty>0) state='مستلم';
+
+    await Sheet.update('salepoints',s0.id,{
+      SeyoufSalPontProd: items.map(i=>String(i.name).replace(/,/g,'،')).join(','),
+      SeyoufSalPontQntyGive: items.map(i=>i.give).join(','),
+      SeyoufSalPontSalPurch: items.map(i=>i.purch).join(','),
+      SeyoufSalPontSalPrice: items.map(i=>i.price).join(','),
+      SeyoufSalPontQny: items.map(i=>i.qty).join(','),
+      SeyoufSalPontSalTotalPurch: items.map(i=>i.purch*i.qty).join(','),
+      SeyoufSalPontAmount: items.map(i=>i.price*i.qty).join(','),
+      SeyoufSalPontTotalQnt: totalQty,
+      SeyoufSalPontTotal: items.reduce((a,i)=>a+i.price*i.qty,0),
+      SeyoufSalPontStat: state
+    });
+    for(const c of changes){
+      await Sheet.adjust('products',c.p.id,{SeyoufProdQnty:-c.delta,SeyoufProdSpend:c.delta});
     }
-  },
+    this.editing=null; this.removed=[];
+    Loader.hide();
+    await this.render(document.getElementById('viewContainer'));
+    alert('تم تعديل الشحنة');
+    return;
+  }catch(e){
+    if(e && e.custom) alert(e.custom);
+  }finally{
+    if(Loader.n>0) Loader.hide();
+  }
+},
 
 async showDetail(id){
   if(this.openId===id && document.getElementById('spSummary')){this.closeDetail();return;}
@@ -2845,7 +2901,6 @@ async showDetail(id){
   document.getElementById('spDetail').scrollIntoView({behavior:'smooth'});
 },
 
-
 itemsRows(s){
   return s.items.map(it=>{
     const spent = it.give - it.qty;
@@ -2874,7 +2929,6 @@ closeDetail(){
   document.getElementById('spDetail').innerHTML = '';
 },
 
-/* ورقة الطباعة: المنتجات والإجمالي فقط */
 buildPrintable(s){
   const remLabel = s.state==='مرجع' ? 'المرجع' : 'المتبقي';
   const t = this.totalsOf(s);
@@ -2990,7 +3044,6 @@ async sharePDF(id){
 },
 };
 App.views.salepoints = SalePointsView;
-
 
 
 /* =========================================================
@@ -4539,21 +4592,35 @@ head(title){
     if(t) t.textContent = '— ' + title;
     const isPur  = this.cur==='purchases';
     const isProd = this.cur==='products';
-    const inRow  = isPur || isProd;   // الأزرار تنتقل بجانب حقل/قائمة الفلترة
+    const inRow  = isPur || isProd;
+
     const btns = `
         <button class="btn btn-primary btn-sm" onclick="ReportsView.apply()" title="بحث">${ICONS.search}</button>
         <button class="btn btn-cancel btn-sm" onclick="ReportsView.clear()" title="مسح الفلتر">✕</button>`;
-    return `<div class="rep-head">
-      <h3 style="display:none">${title}</h3>
-      <div class="rep-filter">
-        ${this.repSelect()}
-        <input type="date" id="rFrom" value="${this.pFrom}" title="من تاريخ">
-        <input type="date" id="rTo" value="${this.pTo}" title="إلى تاريخ">
-        ${inRow ? '' : btns}
-      </div>
-    </div>
-    ${isProd ? `<div class="rep-search-row rep-kind-row">${this.prodSearchBox()}${btns}</div>` : ''}
-        ${isPur  ? `<div class="rep-search-row rep-kind-row">${this.purKindSelect()}${this.purSearchBox()}${btns}</div>` : ''}`;
+
+    const purTop = isPur ? `
+      <div class="rep-head">
+        <h3 style="display:none">${title}</h3>
+        <div class="rep-filter">
+          ${this.purKindSelect()}
+          <input type="date" id="rFrom" value="${this.pFrom}" title="من تاريخ">
+          <input type="date" id="rTo" value="${this.pTo}" title="إلى تاريخ">
+          ${btns}
+        </div>
+      </div>` : `
+      <div class="rep-head">
+        <h3 style="display:none">${title}</h3>
+        <div class="rep-filter">
+          ${this.repSelect()}
+          <input type="date" id="rFrom" value="${this.pFrom}" title="من تاريخ">
+          <input type="date" id="rTo" value="${this.pTo}" title="إلى تاريخ">
+          ${inRow ? '' : btns}
+        </div>
+      </div>`;
+
+    return purTop
+      + (isPur  ? `<div class="rep-search-row rep-kind-row">${this.purSearchBox()}${this.repSelect()}${btns}</div>` : '')
+      + (isProd ? `<div class="rep-search-row rep-kind-row">${this.prodSearchBox()}${btns}</div>` : '');
   },
   /* قائمة النوع والمندوبين (لا تظهر للمندوب نفسه ولا في تقرير المنتجات) */
   repSelect(){
@@ -4567,13 +4634,18 @@ head(title){
     </select>`;
   },
 
-    purKindSelect(){
+ purKindSelect(){
     const o = (v,t)=>`<option value="${v}" ${this.pKind===v?'selected':''}>${t}</option>`;
-    return `<select id="rPurKind" title="نوع العملية">
-      ${o('','الكل')}
+    return `<select id="rPurKind" title="نوع العملية" onchange="ReportsView.onKindChange()">
       ${o('PUR','الشراء')}
-      ${o('Dist','الشحنات')}
+      ${o('Sal','الشحنات')}
     </select>`;
+  },
+
+   onKindChange(){
+    const k = document.getElementById('rPurKind');
+    if(k) this.pKind = k.value;      // 'PUR' أو 'Dist' فقط
+    this.show(this.cur);             // تحديث فوري بدون زر البحث
   },
 
    purSearchBox(){
@@ -4693,14 +4765,14 @@ head(title){
     this.show(this.cur);
   },
 
-  clear(){
-    this.pFrom=''; this.pTo=''; this.pRep=''; this.pSearch=''; this.pKind=''; this.pPurSearch='';
+   clear(){
+    this.pFrom=''; this.pTo=''; this.pRep=''; this.pSearch=''; this.pKind='PUR'; this.pPurSearch='';
     this.show(this.cur);
   },
   resetFilters(){
-    this.pFrom=''; this.pTo=''; this.pRep=''; this.pSearch=''; this.pKind=''; this.pPurSearch='';
+    this.pFrom=''; this.pTo=''; this.pRep=''; this.pSearch=''; this.pKind='PUR'; this.pPurSearch='';
   },
-    switchTab(type,btn){
+  switchTab(type,btn){
     this.resetFilters();
     return this.show(type,btn);
   },
@@ -4737,7 +4809,7 @@ head(title){
       ? `${this.pFrom ? L.from+' '+this.pFrom : ''} ${this.pTo ? L.to+' '+this.pTo : ''}`.trim()
       : all]);
     if(this.cur==='purchases')
-      chips.push([L.kind, tv(this.pKind==='PUR' ? 'الشراء' : this.pKind==='Dist' ? 'الشحنات' : 'الكل')]);
+     chips.push([L.kind, tv(this.pKind==='PUR' ? 'الشراء' : this.pKind==='Sal' ? 'الشحنات' : 'الكل')]);
     if(this.cur==='products')
       chips.push([L.search, (this.pSearch||'').trim() || all]);
       if(this.cur==='purchases')
