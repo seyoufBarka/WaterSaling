@@ -2328,7 +2328,7 @@ async render(c){
     <div class="table-card" id="spTable"><div class="table-wrapper">
       <table class="data-table">
         <thead>
-          <tr>
+<tr>
             <th>رقم الشحنة</th>
             <th>التاريخ</th>
             <th>اسم المندوب</th>
@@ -2336,13 +2336,13 @@ async render(c){
             <th>الكميةالمتبقية</th>
             <th style="display:none">إجمالي سعر الشراء</th>
             <th>إجمالي سعر البيع</th>
-            <th>الفائدة</th>
+            ${Auth.isManager() ? '<th>الفائدة</th>' : ''}
             <th>الحالة</th>
             ${cm ? '<th>الإجراءات</th>' : ''}
           </tr>
         </thead>
         <tbody id="spBody">
-          <tr class="empty-row"><td colspan="${cm?10:9}">جارٍ التحميل...</td></tr>
+          <tr class="empty-row"><td colspan="${8 + (Auth.isManager()?1:0) + (cm?1:0)}">جارٍ التحميل...</td></tr>
         </tbody>
       </table>
     </div></div>
@@ -2404,10 +2404,13 @@ renderRowsFiltered(list){
   const mgr=Auth.isManager();
   const body=document.getElementById('spBody');
   if(!body) return;
-   if(!list.length){
-  body.innerHTML=`<tr class="empty-row"><td colspan="${cm?10:9}">لا توجد شحنات</td></tr>`;
+  const colSpan = 8 + (mgr?1:0) + (cm?1:0); // 8 أساسية (منها عمود الشراء المخفي) + فائدة للمدير + إجراءات للمصرّح
+
+  if(!list.length){
+    body.innerHTML=`<tr class="empty-row"><td colspan="${colSpan}">لا توجد شحنات</td></tr>`;
     return;
   }
+
   body.innerHTML=list.map(s=>{
     const canReceive = s.state === 'استلام' &&
       (mgr || (Auth.isRep() && s.userName === Auth.currentUser.name));
@@ -2417,16 +2420,17 @@ renderRowsFiltered(list){
       st = `<button class="btn btn-primary btn-sm" onclick="SalePointsView.confirmReceive('${s.id}')">استلام</button>`;
     }
 
-let act = '—';
-if(cm){
-  act = '';
-  if(mgr && s.state !== 'مرجع'){
-    act += `<button class="btn btn-edit btn-sm" title="تعديل" onclick="SalePointsView.editShip('${s.id}')">${ICONS.edit}</button> `;
-  }
-  if(s.state === 'نفاد') act += '<span style="color:var(--danger);font-weight:700;">نفاد الشحنة</span>';
-  else if(s.state !== 'مرجع') act += `<button class="btn btn-edit btn-sm" onclick="SalePointsView.returnShip('${s.id}')">إرجاع الشحنة</button>`;
-  if(!act) act = '—';
-}
+    let act = '—';
+    if(cm){
+      act = '';
+      if(mgr && s.state !== 'مرجع'){
+        act += `<button class="btn btn-edit btn-sm" title="تعديل" onclick="SalePointsView.editShip('${s.id}')">${ICONS.edit}</button> `;
+      }
+      if(s.state === 'نفاد') act += '<span style="color:var(--danger);font-weight:700;">نفاد الشحنة</span>';
+      else if(s.state !== 'مرجع') act += `<button class="btn btn-edit btn-sm" onclick="SalePointsView.returnShip('${s.id}')">إرجاع الشحنة</button>`;
+      if(!act) act = '—';
+    }
+
     const profit = s.spentTotal - s.spentPurchTotal;
     return `<tr>
       <td><a href="#" onclick="SalePointsView.showDetail('${s.id}');return false;" style="font-weight:700;">${esc(s.number)}</a></td>
@@ -2436,9 +2440,9 @@ if(cm){
       <td>${s.totalQty}</td>
       <td style="display:none">${s.spentPurchTotal.toFixed(2)}</td>
       <td><b>${s.spentTotal.toFixed(2)}</b></td>
-      <td><b style="color:${profit<0?'var(--danger)':'var(--success)'};">${profit.toFixed(2)}</b></td>
+      ${mgr ? `<td><b style="color:${profit<0?'var(--danger)':'var(--success)'};">${profit.toFixed(2)}</b></td>` : ''}
       <td>${st}</td>
-      ${cm?`<td>${act}</td>`:''}
+      ${cm ? `<td>${act}</td>` : ''}
     </tr>`;
   }).join('');
 },
