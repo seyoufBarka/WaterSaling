@@ -1203,13 +1203,14 @@ salep:{
           q=splitList(r.SeyoufSalPontQny),am=splitList(r.SeyoufSalPontAmount);
     const items=names.map((n,i)=>({
       name:n,purch:num(pu[i]),price:num(pr[i]),qty:num(q[i]),total:num(am[i]),
-      give: give[i]!==undefined ? num(give[i]) : num(q[i])   // للشحنات القديمة بدون عدد معطى
+      give: give[i]!==undefined ? num(give[i]) : num(q[i])
     }));
       return {id:r.SeyoufSalPontID,number:r.SeyoufSalPontNO,date:r.SeyoufSalPontDate,userName:r.SeyoufSalPontUser,
       userKind:r.SeyoufSalPontUserKind,userPhone:r.SeyoufSalPontUserPhone,
       items,totalGive:items.reduce((s,i)=>s+i.give,0),
       totalQty:num(r.SeyoufSalPontTotalQnt),total:num(r.SeyoufSalPontTotal),
       spentTotal:items.reduce((s,i)=>s+i.price*(i.give-i.qty),0),
+      spentPurchTotal:items.reduce((s,i)=>s+i.purch*(i.give-i.qty),0),
       state:r.SeyoufSalPontStat};
   }
 },
@@ -1981,7 +1982,7 @@ const PurchasesView = {
     });
   },
 
-    async render(c){
+ async render(c){
     let reps = [];
     try{
       reps = (await Sheet.list('users')).map(M.user.from).filter(u => u.repType);
@@ -1991,11 +1992,7 @@ const PurchasesView = {
 
     c.innerHTML = `
       ${headerTpl('المشتريات',ICONS.purchases)}
-<div class="form-grid" style="margin-bottom:5px;grid-template-columns:${isRep?' .7fr 1.2fr .8fr':' .7fr 1.2fr .8fr 1fr'};">
-  <select id="purKind" onchange="PurchasesView.applyFilters()">
-    <option value="PUR" selected>الشراء</option>
-    <option value="Sal">الشحنات</option>
-  </select>
+<div class="form-grid" style="margin-bottom:5px;grid-template-columns:${isRep?'1fr 1fr':'1.4fr .9fr 1fr'};">
   <input id="purSearch" placeholder="بحث برقم الشراء أو الشركة أو المنتج..." oninput="PurchasesView.applyFilters()">
   <input id="purDate" type="date" title="تاريخ الشراء" onchange="PurchasesView.applyFilters()">
   ${isRep?'':`
@@ -2039,31 +2036,29 @@ const PurchasesView = {
   
 
   /* تطبيق البحث النصي + الفلاتر محلياً (بدون أي طلب للخادم) */
- async applyFilters(){
+  async applyFilters(){
     const q = (document.getElementById('purSearch')?.value||'').trim().toLowerCase();
     const rf = parseRepFilter(document.getElementById('purFilterUser')?.value);
     const filterUser = rf.user, filterKind = rf.kind;
     const dateQ = (document.getElementById('purDate')?.value||'').trim();
-    const kindQ = (document.getElementById('purKind')?.value||'').trim(); // 'Sal' | 'PUR'
 
     let list = this.allRows.slice();
 
-    // فلتر النوع (افتراضي عند الفتح: الشحنات)
-    if(kindQ === 'Sal'){
-      list = list.filter(x => {
-        const n = String(x.number||'').toLowerCase();
-        return n.startsWith('sal') || n.startsWith('dist'); // دعم السجلات القديمة
-      });
-    }else if(kindQ){
-      list = list.filter(x => String(x.number||'').toLowerCase().startsWith(kindQ.toLowerCase()));
+    if(q){
+      list = list.filter(x =>
+        String(x.number||'').toLowerCase().includes(q) ||
+        String(x.companyName||'').toLowerCase().includes(q) ||
+        String(x.productName||'').toLowerCase().includes(q) ||
+        String(x.userName||'').toLowerCase().includes(q) ||
+        String(x.date||'').toLowerCase().includes(q)
+      );
     }
-
-    // فلتر المندوب
+    if(dateQ){
+      list = list.filter(x => String(x.date||'').slice(0,10) === dateQ);
+    }
     if(filterUser){
       list = list.filter(x => String(x.userName||'') === filterUser);
     }
-
-    // فلتر النوع (يحتاج خريطة اسم المندوب → نوعه)
     if(filterKind && !Auth.isRep()){
       if(!this.kindByUserCache){
         let reps = [];
@@ -2110,7 +2105,7 @@ const PurchasesView = {
     const x = this.allRows.find(r=>r.id===id);
     if(!x) return;
     const isShip = String(x.number||'').toLowerCase().startsWith('sal');
-    const msg = `حذف سجل الشراء ${x.number}؟\nلن يتم تعديل المخزون${isDist?' ولا الشحنة':''}`;
+    const msg = `حذف سجل الشراء ${x.number}؟\nلن يتم تعديل المخزون${isShip?' ولا الشحنة':''}`;
     if(!await Dialog.confirm(msg)) return;
     await Sheet.del('purchases', id);
     await this.load();
@@ -2299,47 +2294,61 @@ const SalePointsView = {
   sell(user,items){return Api.call('salepoints','sell',{user,items});},
 
 async render(c){
-  this.openId=null;
-  const cm=this.canManage();
-
+  this.openId = null;
   let reps = [];
   try{
     reps = (await Sheet.list('users')).map(M.user.from).filter(u => u.repType);
   }catch(e){ reps = []; }
 
   const isRep = Auth.isRep();
+  const cm = this.canManage();
 
-  c.innerHTML=`
-    ${headerTpl('نقاط البيع',ICONS.salepoints,
-      cm?`<button class="btn btn-primary" onclick="SalePointsView.createNew()">${ICONS.plus}<span class="btn-label">إضافة شحنة</span></button>`:'')}
-
-    <div id="spShipWrap">
-      <div class="form-grid" id="spBar" style="margin-bottom:5px;grid-template-columns:${isRep?'1fr 1fr':'1.4fr 1fr 1fr'};">
-        <input id="spSearch" placeholder="رقم الشحنة أو المندوب..." oninput="SalePointsView.applyFilters()">
-        <select id="spFilterState" onchange="SalePointsView.applyFilters()">
+  c.innerHTML = `
+    ${headerTpl('نقاط البيع', ICONS.salepoints,
+      cm ? `<button class="btn btn-primary" onclick="SalePointsView.createNew()">${ICONS.plus}<span class="btn-label">إضافة شحنة</span></button>` : ''
+    )}
+    <div class="form-grid" id="spBar" style="margin-bottom:5px;grid-template-columns:${isRep?'1.4fr 1fr':'1.4fr .8fr 1fr'};">
+      <input id="spSearch" placeholder="رقم الشحنة أو المندوب..." oninput="SalePointsView.applyFilters()">
+      <select id="spFilterState" onchange="SalePointsView.applyFilters()">
+        <option value="">كل الحالات</option>
+        <option value="استلام">استلام</option>
+        <option value="مستلم">مستلم</option>
+        <option value="نفاد">نفاد</option>
+        <option value="مرجع">مرجع</option>
+      </select>
+      ${isRep ? '' : `
+        <select id="spFilterUser" onchange="SalePointsView.applyFilters()">
           <option value="">الكل</option>
-          <option value="استلام">استلام</option>
-          <option value="مستلم">مستلم</option>
-          <option value="مرجع">مرجع</option>
-          <option value="نفاد">نفاد</option>
+          <option value="kind:مندوب محل">مندوب محل</option>
+          <option value="kind:مندوب شاحنة">مندوب شاحنة</option>
+          ${reps.map(u=>`<option value="user:${esc(u.name)}">${esc(u.name)}</option>`).join('')}
         </select>
-        ${isRep?'':`
-          <select id="spFilterUser" onchange="SalePointsView.applyFilters()">
-            <option value="">الكل</option>
-            <option value="kind:مندوب محل">مندوب محل</option>
-            <option value="kind:مندوب شاحنة">مندوب شاحنة</option>
-            ${reps.map(u=>`<option value="user:${esc(u.name)}">${esc(u.name)}</option>`).join('')}
-          </select>
-        `}
-      </div>
-      <div class="table-card" id="spTable"><div class="table-wrapper">
-        <table class="data-table">
-          <thead><tr><th>رقم الشحنة</th><th>التاريخ</th><th>اسم المندوب</th><th> إجمالي الكمية</th><th> الكميةالمتبقية</th><th>إجمالي سعر البيع</th><th>الحالة</th>${cm?'<th>الإجراءات</th>':''}</tr></thead>
-          <tbody id="spBody"><tr class="empty-row"><td colspan="${cm?8:7}">جارٍ التحميل...</td></tr></tbody>
-        </table>
-      </div></div>
-      <div id="spDetail" class="invoice-detail"></div>
-    </div>`;
+      `}
+    </div>
+    <div class="table-card" id="spTable"><div class="table-wrapper">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>رقم الشحنة</th>
+            <th>التاريخ</th>
+            <th>اسم المندوب</th>
+            <th>العدد المعطى</th>
+            <th>الكميةالمتبقية</th>
+            <th style="display:none">إجمالي سعر الشراء</th>
+            <th>إجمالي سعر البيع</th>
+            <th>الفائدة</th>
+            <th>الحالة</th>
+            ${cm ? '<th>الإجراءات</th>' : ''}
+          </tr>
+        </thead>
+        <tbody id="spBody">
+          <tr class="empty-row"><td colspan="${cm?10:9}">جارٍ التحميل...</td></tr>
+        </tbody>
+      </table>
+    </div></div>
+
+    <div id="spDetail" class="invoice-detail"></div>`;
+
   await this.load();
 },
 
@@ -2395,8 +2404,8 @@ renderRowsFiltered(list){
   const mgr=Auth.isManager();
   const body=document.getElementById('spBody');
   if(!body) return;
-  if(!list.length){
-  body.innerHTML=`<tr class="empty-row"><td colspan="${cm?8:7}">لا توجد شحنات</td></tr>`;
+   if(!list.length){
+  body.innerHTML=`<tr class="empty-row"><td colspan="${cm?10:9}">لا توجد شحنات</td></tr>`;
     return;
   }
   body.innerHTML=list.map(s=>{
@@ -2418,14 +2427,16 @@ if(cm){
   else if(s.state !== 'مرجع') act += `<button class="btn btn-edit btn-sm" onclick="SalePointsView.returnShip('${s.id}')">إرجاع الشحنة</button>`;
   if(!act) act = '—';
 }
-
+    const profit = s.spentTotal - s.spentPurchTotal;
     return `<tr>
       <td><a href="#" onclick="SalePointsView.showDetail('${s.id}');return false;" style="font-weight:700;">${esc(s.number)}</a></td>
       <td>${esc(s.date)}</td>
       <td>${esc(s.userName)||'—'}</td>
       <td>${s.totalGive}</td>
       <td>${s.totalQty}</td>
-     <td><b>${s.spentTotal.toFixed(2)}</b></td>
+      <td style="display:none">${s.spentPurchTotal.toFixed(2)}</td>
+      <td><b>${s.spentTotal.toFixed(2)}</b></td>
+      <td><b style="color:${profit<0?'var(--danger)':'var(--success)'};">${profit.toFixed(2)}</b></td>
       <td>${st}</td>
       ${cm?`<td>${act}</td>`:''}
     </tr>`;
@@ -2620,28 +2631,8 @@ async saveNew(){
     }
 
     // ===== رقم التوزيع في المشتريات: Dist- =====
-  const distNo = shipNo;
-
-  const purchIds = [];
-  const adjusted = [];
+   const adjusted = [];
   try{
-    for(const i of items){
-      const pr = await Sheet.add('purchases',{
-        SeyoufPurchNo: distNo,         // ← Dist-... صريح
-        SeyoufPurchDate: todayStr(),
-        SeyoufPurchCompany: i.p.company || '',
-        SeyoufPurchUser: rep.name,
-        SeyoufPurchProd: i.p.name || '',
-        SeyoufPurchQnty: i.qty,
-        SeyoufPurchPrice: i.p.purch,
-        SeyoufPurchAmount: i.qty * i.p.purch
-      });
-      if(pr && pr.SeyoufPurchID) purchIds.push(pr.SeyoufPurchID);
-      const gotNo = String(pr?.SeyoufPurchNo || '').trim();
-      if(gotNo && gotNo.toLowerCase().startsWith('pur')){
-    await Sheet.update('purchases', pr.SeyoufPurchID, {SeyoufPurchNo: distNo});
-      }
-    }
     for(const i of items){
       await Sheet.adjust('products', i.p.id, {SeyoufProdQnty:-i.qty, SeyoufProdSpend:i.qty});
       adjusted.push(i);
@@ -2653,9 +2644,6 @@ async saveNew(){
         await Api.call('products','adjust',
           {id:i.p.id, deltas:{SeyoufProdQnty:i.qty, SeyoufProdSpend:-i.qty}}, q);
       }catch(e2){}
-    }
-    for(const pid of purchIds){
-      try{ await Api.call('purchases','delete',{id:pid}, q); }catch(e2){}
     }
     if(saved && saved.SeyoufSalPontID){
       try{ await Api.call('salepoints','delete',{id:saved.SeyoufSalPontID}, q); }catch(e2){}
@@ -4587,41 +4575,28 @@ const ReportsView = {
   },
 
   /* صف العنوان + الفلتر (نفس الصف في كل التقارير) */
-head(title){
+ head(title){
     const t = document.getElementById('repTitle');
     if(t) t.textContent = '— ' + title;
     const isPur  = this.cur==='purchases';
     const isProd = this.cur==='products';
     const inRow  = isPur || isProd;
-
     const btns = `
         <button class="btn btn-primary btn-sm" onclick="ReportsView.apply()" title="بحث">${ICONS.search}</button>
         <button class="btn btn-cancel btn-sm" onclick="ReportsView.clear()" title="مسح الفلتر">✕</button>`;
-
-    const purTop = isPur ? `
-      <div class="rep-head">
-        <h3 style="display:none">${title}</h3>
-        <div class="rep-filter">
-          ${this.purKindSelect()}
-          <input type="date" id="rFrom" value="${this.pFrom}" title="من تاريخ">
-          <input type="date" id="rTo" value="${this.pTo}" title="إلى تاريخ">
-          ${btns}
-        </div>
-      </div>` : `
-      <div class="rep-head">
-        <h3 style="display:none">${title}</h3>
-        <div class="rep-filter">
-          ${this.repSelect()}
-          <input type="date" id="rFrom" value="${this.pFrom}" title="من تاريخ">
-          <input type="date" id="rTo" value="${this.pTo}" title="إلى تاريخ">
-          ${inRow ? '' : btns}
-        </div>
-      </div>`;
-
-    return purTop
-      + (isPur  ? `<div class="rep-search-row rep-kind-row">${this.purSearchBox()}${this.repSelect()}${btns}</div>` : '')
-      + (isProd ? `<div class="rep-search-row rep-kind-row">${this.prodSearchBox()}${btns}</div>` : '');
+    return `<div class="rep-head">
+      <h3 style="display:none">${title}</h3>
+      <div class="rep-filter">
+        ${this.repSelect()}
+        <input type="date" id="rFrom" value="${this.pFrom}" title="من تاريخ">
+        <input type="date" id="rTo" value="${this.pTo}" title="إلى تاريخ">
+        ${inRow ? '' : btns}
+      </div>
+    </div>
+    ${isProd ? `<div class="rep-search-row rep-kind-row">${this.prodSearchBox()}${btns}</div>` : ''}
+    ${isPur  ? `<div class="rep-search-row rep-kind-row">${this.purSearchBox()}${btns}</div>` : ''}`;
   },
+  
   /* قائمة النوع والمندوبين (لا تظهر للمندوب نفسه ولا في تقرير المنتجات) */
   repSelect(){
     if(Auth.isRep()) return '';
@@ -4751,27 +4726,31 @@ head(title){
     return (!this.pFrom || d>=this.pFrom) && (!this.pTo || d<=this.pTo);
   },
 
- apply(){
-    this.pFrom = document.getElementById('rFrom').value;
-    this.pTo = document.getElementById('rTo').value;
-    const r = document.getElementById('rRep');
-    if(r) this.pRep = r.value;
-    const k = document.getElementById('rPurKind');
-    if(k) this.pKind = k.value;
-    const ps = document.getElementById('rPurSearch');
-    if(ps) this.pPurSearch = ps.value;
-    const s = document.getElementById('rProdSearch');
-    if(s) this.pSearch = s.value;
+resetFilters(){
+    this.pFrom=''; this.pTo=''; this.pRep=''; this.pSearch=''; this.pKind=''; this.pPurSearch='';
+  },
+
+  clear(){
+    this.resetFilters();
+    const set = (id,val='')=>{ const el=document.getElementById(id); if(el) el.value=val; };
+    set('rFrom'); set('rTo'); set('rRep'); set('rProdSearch'); set('rPurSearch');
     this.show(this.cur);
   },
 
-   clear(){
-    this.pFrom=''; this.pTo=''; this.pRep=''; this.pSearch=''; this.pKind='PUR'; this.pPurSearch='';
+  apply(){
+    this.pFrom = (document.getElementById('rFrom')?.value || '').trim();
+    this.pTo   = (document.getElementById('rTo')?.value   || '').trim();
+    this.pRep  = document.getElementById('rRep')?.value   || '';
+
+    const ps = document.getElementById('rProdSearch');
+    if(ps) this.pSearch = ps.value.trim();
+
+    const pur = document.getElementById('rPurSearch');
+    if(pur) this.pPurSearch = pur.value.trim();
+
     this.show(this.cur);
   },
-  resetFilters(){
-    this.pFrom=''; this.pTo=''; this.pRep=''; this.pSearch=''; this.pKind='PUR'; this.pPurSearch='';
-  },
+
   switchTab(type,btn){
     this.resetFilters();
     return this.show(type,btn);
@@ -4809,7 +4788,7 @@ head(title){
       ? `${this.pFrom ? L.from+' '+this.pFrom : ''} ${this.pTo ? L.to+' '+this.pTo : ''}`.trim()
       : all]);
     if(this.cur==='purchases')
-     chips.push([L.kind, tv(this.pKind==='PUR' ? 'الشراء' : this.pKind==='Sal' ? 'الشحنات' : 'الكل')]);
+      chips.push([L.search, (this.pPurSearch||'').trim() || all]);
     if(this.cur==='products')
       chips.push([L.search, (this.pSearch||'').trim() || all]);
       if(this.cur==='purchases')
@@ -5001,7 +4980,6 @@ ${totals?`<div class="totals-box"><div class="totals-title">${L.totals}</div><di
 
     const l = rows.map(M.purch.from)
         .filter(x=>this.repOk(x.userName))
-        .filter(x=>!this.pKind || String(x.number||'').toLowerCase().startsWith(this.pKind.toLowerCase()))
         .filter(x=>{
           const q = (this.pPurSearch||'').trim().toLowerCase();
           return !q || String(x.companyName||'').toLowerCase().includes(q)
