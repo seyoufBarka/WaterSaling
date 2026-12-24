@@ -3364,33 +3364,38 @@ const InvoicesView = {
   },
 
   /* عند اختيار شحنة: تُحمّل منتجات تلك الشحنة فقط */
-  onShipChange(){
+   onShipChange(){
     const shipId = document.getElementById('invShip').value;
     this.curShip = null;
+
+    // حذف الصفوف التي لم يُختر فيها منتج (قوائمها تخص الشحنة السابقة)
+    document.querySelectorAll('#invItemsBody tr').forEach(tr=>{
+      if(!tr.querySelector('select').value) tr.remove();
+    });
+    this.recalc();
     if(!shipId) return;
 
     const ship = (this.shipments || []).find(s => s.id === shipId);
     if(!ship) return;
     this.curShip = ship;
 
-    // نحدّث منتجات هذه الشحنة فقط ونُبقي منتجات الشحنات الأخرى والصفوف المضافة
     this.products = (this.products||[]).filter(p => p.shipId !== ship.id);
     const map = new Map();
     ship.items.forEach(it => {
       if(it.qty <= 0) return;
       const p = map.get(it.name);
       if(p) p.quantity += it.qty;
-      else map.set(it.name, {id:ship.id+'|'+it.name, name:it.name, price:it.price, quantity:it.qty, shipId:ship.id, shipNo:ship.number});
+      else map.set(it.name, {id:ship.id+'|'+it.name, name:it.name, price:it.price,
+                             quantity:it.qty, shipId:ship.id, shipNo:ship.number});
     });
     const list = [...map.values()];
     if(!list.length){
       alert('هذه الشحنة لا تحتوي على كميات متاحة');
-      this.recalc();
       return;
     }
     this.products.push(...list);
 
-    if(!document.querySelectorAll('#invItemsBody tr').length) this.addItemRow();
+    this.addItemRow();   // صف جديد بمنتجات الشحنة المختارة
     this.recalc();
   },
 
