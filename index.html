@@ -1070,10 +1070,10 @@ window.alert = msg => { Dialog.alert(msg); };
 const TOKEN = '12456a4f5dsa4f5@544*&*iasfjlf988ew4sfjk#';   // نفس TOKEN في السكربتات
 const API_CFG = {
   users:    {url:'https://script.google.com/macros/s/AKfycbw_gUdAa6HLrdFe-1vwRDmkLMH6rynuvfRYQ4Gm3oWE6BC-ocfgczAuPO2-aUdHmmOS/exec',     token:TOKEN},
-  products: {url:'https://script.google.com/macros/s/AKfycbwYBi-kI_7heR2GNoxCUKs9N-HWyQJUgkgBE04vGSWpEoJimgi-P1kNd9w5Awi9lpDM/exec',  token:TOKEN},
-  invoices: {url:'https://script.google.com/macros/s/AKfycbwrUsczTrQR_CTcd46jFwSxNEWbkn-Z1NvEwS9eGmPIlnp-mYhsKUD93wr2lO941dw9/exec',  token:TOKEN},
+  products: {url:'https://script.google.com/macros/s/AKfycbz0pspUyzGal-DF2qKm5sOGZFPF_JQVccGOhbAaCAFTU-M8zPEdr9-nGBzUlSbvsaY/exec',  token:TOKEN},
+  invoices: {url:'https://script.google.com/macros/s/AKfycby_rD2DudBIQ6YneezSn6MV62-_t_Aqak5a_vVLk5iZH49alO_b37Uf9Xv5UIRQLFwS/exec',  token:TOKEN},
   purchases:{url:'https://script.google.com/macros/s/AKfycbzUJDZCUqxTlx7LYTOcIqHtjDjdRrKz2oGeP7Z2dwd3O_Dagq5HhllmhzCWX59807uy/exec', token:TOKEN},
-  salepoints:{url:'https://script.google.com/macros/s/AKfycbx6WnsUHww2V080PHPqpDd8b79Q5yfnkybK6UrgEEz6MBYiuisUwWorHUhBVYMuvVDB/exec', token:TOKEN},
+  salepoints:{url:'https://script.google.com/macros/s/AKfycbw6BH3Ode1wnwyje9_fwoGhI57YZL8ec-KyUERKZ-EU_IDf-3qEPlbP_okFzZKbLUmP/exec', token:TOKEN},
   company:  {url:'https://script.google.com/macros/s/AKfycbwveXc-agvcCDbz7wci_ncaj5FmYishXUgvotP-0grSlRW3tkilZsBjoGu2sdrrOPbUjg/exec',   token:TOKEN}
 };
 
@@ -1148,6 +1148,7 @@ const num = v=>parseFloat(v)||0;
 const esc = s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const todayStr = ()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 const splitList = s=>String(s??'').split(',').map(x=>x.trim()).filter(x=>x!=='');
+const idList = s=>String(s??'').split(',').map(x=>x.trim());
 const splitCompanyName = full=>{
   const lines = String(full||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
   let ar = '', en = '';
@@ -1202,7 +1203,7 @@ salep:{
           pu=splitList(r.SeyoufSalPontSalPurch),pr=splitList(r.SeyoufSalPontSalPrice),
           q=splitList(r.SeyoufSalPontQny),am=splitList(r.SeyoufSalPontAmount);
     const items=names.map((n,i)=>({
-      name:n,purch:num(pu[i]),price:num(pr[i]),qty:num(q[i]),total:num(am[i]),
+      pid:idList(r.SeyoufSalPontProdID)[i]||'',name:n,purch:num(pu[i]),price:num(pr[i]),qty:num(q[i]),total:num(am[i]),
       give: give[i]!==undefined ? num(give[i]) : num(q[i])
     }));
       return {id:r.SeyoufSalPontID,number:r.SeyoufSalPontNO,date:r.SeyoufSalPontDate,userName:r.SeyoufSalPontUser,
@@ -1219,7 +1220,7 @@ salep:{
       const names=splitList(r.SeyoufInvProds),prices=splitList(r.SeyoufInvPrice),qtys=splitList(r.SeyoufInvQnt),amts=splitList(r.SeyoufInvAmount);
     return {id:r.SeyoufInvID,number:r.SeyoufInvNo,date:r.SeyoufInvDate,userName:r.SeyoufInvUser,userKind:r.SeyoufInvUserKind,
   customerName:r.SeyoufInvCustomer,customerPhone:r.SeyoufInvCusPhone,customerLocation:r.SeyoufInvCusLocation,
-  items:names.map((n,i)=>({name:n,price:num(prices[i]),qty:num(qtys[i]),total:num(amts[i])})),
+  items:names.map((n,i)=>({pid:idList(r.SeyoufInvProdID)[i]||'',name:n,price:num(prices[i]),qty:num(qtys[i]),total:num(amts[i])})),
  discount:num(r.SeyoufInvDisc),total:num(r.SeyoufInvAfterDisc),remaining:r2(num(r.SeyoufInvBalance)),paid:num(r.SeyoufInvAdvance),
   state:r.SeyoufInvState,payWay:r.SeyoufInvPayWay,
   salePoint:r.SeyoufInvSalePoin||'',resDel:r.SeyoufInvResDel||''};
@@ -1514,10 +1515,10 @@ const InvoiceQuickPay = {
       return inputs + `
       <div class="total-item">
         <span>الحالة</span>
-     <select id="qpState_${id}" onchange="InvoiceQuickPay.onState('${id}',${total})"
-  style="width:100%;min-width:0;padding:6px 4px;border:2px solid ${PAY_STATE_COLOR[inv.state]||'var(--border)'};border-radius:8px;font-family:inherit;font-size:.85rem;${stateStyle(inv.state)}">
-  ${this.STATES.map(s=>`<option value="${s}" style="${stateStyle(s)}" ${inv.state===s?'selected':''}>${s}</option>`).join('')}
-</select>
+        <select id="qpState_${id}" onchange="InvoiceQuickPay.onState('${id}',${total})"
+          style="width:100%;min-width:0;padding:6px 4px;border:2px solid ${PAY_STATE_COLOR[inv.state]||'var(--border)'};border-radius:8px;font-family:inherit;font-size:.85rem;${stateStyle(inv.state)}">
+          ${this.STATES.map(s=>`<option value="${s}" style="${stateStyle(s)}" ${inv.state===s?'selected':''}>${s}</option>`).join('')}
+        </select>
       </div>` + saveBtn;
     }
 
@@ -1954,7 +1955,10 @@ const ProductsView = {
       price:num(document.getElementById(`epPrice_${id}`).value),
       quantity:parseInt(document.getElementById(`epQty_${id}`).value)||0
     };
-    await Sheet.update('products',id,M.prod.to(p));
+    const row = M.prod.to(p);
+    delete row.SeyoufProdSpend;                                  // المصروف لا يُعدَّل من هنا
+    if(p.quantity===old.quantity) delete row.SeyoufProdQnty;     // لا ترسل كمية قديمة
+    await Sheet.update('products',id,row);
     this.editingId=null;
     await this.reload();
   },
@@ -2320,6 +2324,23 @@ const SalePointsView = {
   list:[], reps:[], products:[], openId:null,
   canManage(){return Auth.isManager()||(Auth.currentUser&&Auth.currentUser.role==='accountant');},
   sell(user,items){return Api.call('salepoints','sell',{user,items});},
+  norm(s){return String(s??'').replace(/,/g,'،').trim();},
+  findProd(prods,it){
+    return it.pid ? prods.find(x=>x.id===it.pid) : prods.find(x=>this.norm(x.name)===it.name);
+  },
+  async toStock(list){
+    if(!list || !list.length) return;
+    const prods = await ProductsView.fetch();
+    const failed = [];
+    for(const it of list){
+      if(!(it.qty>0)) continue;
+      const p = this.findProd(prods,it);
+      if(!p){ failed.push(`${it.name} (${it.qty})`); continue; }
+      try{ await Sheet.adjust('products',p.id,{SeyoufProdQnty:it.qty,SeyoufProdSpend:-it.qty}); }
+      catch(e){ failed.push(`${it.name} (${it.qty})`); }
+    }
+    if(failed.length) alert('لم تتم إعادة هذه الكميات إلى المنتجات، عدّلها يدوياً:\n'+failed.join('\n'));
+  },
 
 async render(c){
   this.openId = null;
@@ -2542,11 +2563,17 @@ cancelNew(){
 addRow(){
   const tr=document.createElement('tr');
   const opts = this.products.map(p=>
-    `<option value="${esc(p.name)}" data-price="${p.price}" data-qty="${p.quantity}">${esc(p.name)} — ${esc(p.company)} (متاح: ${p.quantity})</option>`
+    `<option value="${p.id}" data-price="${p.price}" data-qty="${p.quantity}">${esc(p.name)} — ${esc(p.company)} (متاح: ${p.quantity})</option>`
   ).join('');
   tr.innerHTML=`
       <td>
-        <select class="sp-name" onchange="SalePointsView.onNameInput(this)">
+        <input type="search" class="sp-search" placeholder="ابحث عن منتج..." autocomplete="off"
+          oninput="SalePointsView.spSearch(this)"
+          onfocus="if(!this.closest('td').querySelector('.sp-name').value) SalePointsView.spSearch(this)"
+          onblur="this.closest('td').querySelector('.sp-results').style.display='none'"
+          style="width:100%;min-width:180px;">
+        <div class="sp-results" style="display:none;max-height:200px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;background:#fff;color:#222;text-align:right;"></div>
+        <select class="sp-name" style="display:none;">
           <option value="">— اختر منتجاً —</option>
           ${opts}
         </select>
@@ -2558,6 +2585,34 @@ addRow(){
       <td><button class="btn btn-delete btn-sm" onclick="this.closest('tr').remove();SalePointsView.recalc()">${ICONS.trash}</button></td>`;
   document.getElementById('spItems').appendChild(tr);
   this.recalc();
+},
+
+spSearch(input){
+  const td = input.closest('td');
+  const sel = td.querySelector('.sp-name');
+  const box = td.querySelector('.sp-results');
+  if(sel.value){ sel.value=''; this.recalc(); }
+  const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  box.innerHTML = '';
+  if(!words.length){ box.style.display='none'; return; }
+  [...sel.options].slice(1).forEach(opt=>{
+    const text = opt.textContent.toLowerCase();
+    if(!words.every(w=>text.includes(w))) return;
+    const item = document.createElement('div');
+    item.textContent = opt.textContent;
+    item.style.cssText = 'padding:8px;cursor:pointer;border-bottom:1px solid var(--border);';
+    item.onmousedown = e => e.preventDefault();
+    item.onclick = () => {
+      sel.selectedIndex = opt.index;
+      input.value = opt.textContent;
+      box.style.display = 'none';
+      this.onNameInput(sel);
+      if(!sel.value) input.value = '';
+    };
+    box.appendChild(item);
+  });
+  if(!box.children.length) box.innerHTML = '<div style="padding:8px;">لا توجد نتائج</div>';
+  box.style.display = 'block';
 },
 
 /* منع تكرار المنتج في نفس الشحنة */
@@ -2612,12 +2667,12 @@ async saveNew(){
   if(!rep){alert('اختر المندوب');return;}
   const names = [...document.querySelectorAll('#spItems .sp-name')].map(i=>String(i.value||'').trim()).filter(Boolean);
   const dupName = names.find((n,i)=>names.indexOf(n)!==i);
-  if(dupName){alert(`المنتج "${dupName}" مكرر في الشحنة، أضف كمية فقط`);return;}
+  if(dupName){const d=this.products.find(x=>x.id===dupName); alert(`المنتج "${d?d.name:''}" مكرر في الشحنة، أضف كمية فقط`);return;}
 
   const map=new Map();
   document.querySelectorAll('#spItems tr').forEach(tr=>{
     const sel = tr.querySelector('.sp-name');
-    const p=this.products.find(x=>x.name===String(sel.value||'').trim());
+    const p=this.products.find(x=>x.id===sel.value);
     const q=num(tr.querySelector('.item-qty').value);
     if(!p||q<=0) return;
     map.set(p.id,{p,qty:(map.get(p.id)?.qty||0)+q});
@@ -2633,6 +2688,7 @@ async saveNew(){
     SeyoufSalPontUser:rep.name,
     SeyoufSalPontUserKind:KIND_LABEL[rep.repType||''],
     SeyoufSalPontUserPhone:rep.phone,
+    SeyoufSalPontProdID:items.map(i=>i.p.id).join(','),
     SeyoufSalPontProd:items.map(nm).join(','),
     SeyoufSalPontQntyGive:items.map(i=>i.qty).join(','),
     SeyoufSalPontSalPurch:items.map(i=>i.p.purch).join(','),
@@ -2691,12 +2747,7 @@ async returnShip(id){
   if(!this.canManage()) return;
   if(!await Dialog.confirm('إرجاع الكميات المتبقية إلى المخزون وتصفية الشحنة؟')) return;
   const r=await Api.call('salepoints','returnShip',{id});
-  const prods=(await Sheet.list('products')).map(M.prod.from);
-  for(const it of r.items){
-    if(!(it.qty>0)) continue;
-    const p=prods.find(x=>String(x.name).replace(/,/g,'،')===it.name);
-    if(p) await Sheet.adjust('products',p.id,{SeyoufProdQnty:it.qty,SeyoufProdSpend:-it.qty});
-  }
+  await this.toStock(r.items);
   await this.load();
 },
 
@@ -2718,7 +2769,7 @@ async editShip(id){
 
   const rows = s.items.map((it,i)=>{
     const sold = it.give - it.qty;
-    const p = this.products.find(x=>String(x.name).replace(/,/g,'،')===it.name);
+    const p = this.findProd(this.products,it);
     return `<tr data-name="${esc(it.name)}" data-sold="${sold}" data-old="${it.give}" data-price="${it.price}"
                 data-avail="${p?p.quantity:0}" data-found="${p?1:0}">
       <td>${esc(it.name)}<div class="item-note"></div>
@@ -2820,7 +2871,7 @@ async saveEdit(){
     const fresh = M.salep.from(row);
     if(fresh.state==='مرجع'){alert('لا يمكن تعديل شحنة مرجعة');return;}
     const prods = await ProductsView.fetch();
-    const findP = it=>prods.find(x=>String(x.name).replace(/,/g,'،')===it.name);
+    const findP = it=>this.findProd(prods,it);
 
     const changes=[];
     let removedAny=false;
@@ -2856,6 +2907,7 @@ async saveEdit(){
     else if(state==='نفاد' && totalQty>0) state='مستلم';
 
     await Sheet.update('salepoints',s0.id,{
+      SeyoufSalPontProdID: items.map(i=>i.pid || findP(i)?.id || '').join(','),
       SeyoufSalPontProd: items.map(i=>String(i.name).replace(/,/g,'،')).join(','),
       SeyoufSalPontQntyGive: items.map(i=>i.give).join(','),
       SeyoufSalPontSalPurch: items.map(i=>i.purch).join(','),
@@ -3468,9 +3520,10 @@ const actions = (canSetState||canEdit||canCancel||canPurge) ? `<td>
     const map = new Map();
     ship.items.forEach(it => {
       if(it.qty <= 0) return;
-      const p = map.get(it.name);
+      const key = it.pid || it.name;
+      const p = map.get(key);
       if(p) p.quantity += it.qty;
-      else map.set(it.name, {id:ship.id+'|'+it.name, name:it.name, price:it.price,
+      else map.set(key, {prodId:it.pid, id:ship.id+'|'+key, name:it.name, price:it.price,
                              quantity:it.qty, shipId:ship.id, shipNo:ship.number});
     });
     const list = [...map.values()];
@@ -3777,7 +3830,7 @@ const actions = (canSetState||canEdit||canCancel||canPurge) ? `<td>
       if(!p) return;
       const price=num(tr.querySelector('.item-price').value), qty=num(tr.querySelector('.item-qty').value);
       if(qty > p.quantity) overMsg = `الكمية المطلوبة من "${p.name}" (${qty}) تتجاوز المتاح (${p.quantity})`;
-      items.push({pid,name:String(p.name).replace(/,/g,'،'),price,qty,total:r2(price*qty),ship:p.shipNo||''});
+      items.push({pid,prodId:p.prodId||'',name:String(p.name).replace(/,/g,'،'),price,qty,total:r2(price*qty),ship:p.shipNo||''});
     });
     if(overMsg){alert(overMsg);return;}
     if(items.some(i=>i.price<0)){alert('السعر لا يمكن أن يكون سالباً');return;}
@@ -3811,7 +3864,7 @@ const actions = (canSetState||canEdit||canCancel||canPurge) ? `<td>
 
     let sold = false;
     try{
-      await SalePointsView.sell(rep, items.map(i=>({name:i.name,qty:i.qty,ship:i.ship})));
+      await SalePointsView.sell(rep, items.map(i=>({pid:i.prodId,name:i.name,qty:i.qty,ship:i.ship})));
       sold = true;
 
       await Sheet.add('invoices',{
@@ -3821,7 +3874,8 @@ const actions = (canSetState||canEdit||canCancel||canPurge) ? `<td>
         SeyoufInvCustomer:custName,
         SeyoufInvCusPhone:custPhone,
         SeyoufInvCusLocation:custLoc,
-        SeyoufInvProds:items.map(i=>i.name).join(','),
+        SeyoufInvProdID:items.map(i=>i.prodId).join(','),
+          SeyoufInvProds:items.map(i=>i.name).join(','),
         SeyoufInvPrice:items.map(i=>i.price).join(','),
         SeyoufInvQnt:items.map(i=>i.qty).join(','),
         SeyoufInvAmount:items.map(i=>i.total).join(','),
@@ -3840,7 +3894,7 @@ const actions = (canSetState||canEdit||canCancel||canPurge) ? `<td>
       // فشل حفظ الفاتورة بعد خصم الكمية: أعد الكمية حتى لا تضيع
       if(sold){
         try{
-          await SalePointsView.sell(rep, items.map(i=>({name:i.name,qty:-i.qty,ship:i.ship})));
+          await SalePointsView.sell(rep, items.map(i=>({pid:i.prodId,name:i.name,qty:-i.qty,ship:i.ship})));
         }catch(e2){}
       }
     }finally{
@@ -3868,7 +3922,7 @@ const actions = (canSetState||canEdit||canCancel||canPurge) ? `<td>
     document.getElementById('invPaid').value = inv.paid||0;
 
     const olds = this.shipsOf(inv);
-    this.products = inv.items.map((it,k)=>({id:'e'+k,name:it.name,price:it.price,quantity:it.qty,shipId:'',shipNo:olds[k]}));
+    this.products = inv.items.map((it,k)=>({prodId:it.pid,id:'e'+k,name:it.name,price:it.price,quantity:it.qty,shipId:'',shipNo:olds[k]}));
 
     document.getElementById('invItemsBody').innerHTML = '';
     inv.items.forEach((it,k)=>{
@@ -3904,7 +3958,7 @@ const actions = (canSetState||canEdit||canCancel||canPurge) ? `<td>
       if(!p) return;
       const price=num(tr.querySelector('.item-price').value), qty=num(tr.querySelector('.item-qty').value);
       if(qty > p.quantity) overMsg = `الكمية المطلوبة من "${p.name}" (${qty}) تتجاوز المتاح (${p.quantity})`;
-      items.push({pid,name:String(p.name).replace(/,/g,'،'),price,qty,total:r2(price*qty),ship:p.shipNo||''});
+      items.push({pid,prodId:p.prodId||'',name:String(p.name).replace(/,/g,'،'),price,qty,total:r2(price*qty),ship:p.shipNo||''});
     });
     if(overMsg){alert(overMsg);return;}
     if(!items.length){alert('أضف منتجاً واحداً على الأقل');return;}
@@ -3936,13 +3990,18 @@ const actions = (canSetState||canEdit||canCancel||canPurge) ? `<td>
     if(btn){ btn.disabled = true; btn.style.opacity = .55; }
 
     try{
+      const shipRows = await Sheet.search('salepoints',{match:{SeyoufSalPontUser:oldInv.userName}});
+      if(shipRows.some(r=>r.SeyoufSalPontStat==='مرجع' && olds.includes(String(r.SeyoufSalPontNO).trim()))){
+        alert('لا يمكن تعديل فاتورة من شحنة مرجعة، ألغِها وأنشئ فاتورة جديدة');
+        return;
+      }
       // إرجاع الكميات القديمة
-      await SalePointsView.sell(oldInv.userName, oldInv.items.map((i,k)=>({name:i.name,qty:-i.qty,ship:olds[k]})));
+      await SalePointsView.sell(oldInv.userName, oldInv.items.map((i,k)=>({pid:i.pid,name:i.name,qty:-i.qty,ship:olds[k]})));
       // خصم الكميات الجديدة
       try{
-        await SalePointsView.sell(rep, items.map(i=>({name:i.name,qty:i.qty,ship:i.ship})));
+        await SalePointsView.sell(rep, items.map(i=>({pid:i.prodId,name:i.name,qty:i.qty,ship:i.ship})));
       }catch(e){
-        await SalePointsView.sell(oldInv.userName, oldInv.items.map((i,k)=>({name:i.name,qty:i.qty,ship:olds[k]})));
+        await SalePointsView.sell(oldInv.userName, oldInv.items.map((i,k)=>({pid:i.pid,name:i.name,qty:i.qty,ship:olds[k]})));
         return;
       }
 
@@ -3951,6 +4010,7 @@ const actions = (canSetState||canEdit||canCancel||canPurge) ? `<td>
           SeyoufInvCustomer:custName,
           SeyoufInvCusPhone:custPhone,
           SeyoufInvCusLocation:custLoc,
+          SeyoufInvProdID:items.map(i=>i.prodId).join(','),
           SeyoufInvProds:items.map(i=>i.name).join(','),
           SeyoufInvPrice:items.map(i=>i.price).join(','),
           SeyoufInvQnt:items.map(i=>i.qty).join(','),
@@ -3966,8 +4026,8 @@ const actions = (canSetState||canEdit||canCancel||canPurge) ? `<td>
       }catch(e){
         // فشل تحديث الفاتورة: ارجع للحالة القديمة بالكامل
         try{
-          await SalePointsView.sell(rep, items.map(i=>({name:i.name,qty:-i.qty,ship:i.ship})));
-          await SalePointsView.sell(oldInv.userName, oldInv.items.map((i,k)=>({name:i.name,qty:i.qty,ship:olds[k]})));
+          await SalePointsView.sell(rep, items.map(i=>({pid:i.prodId,name:i.name,qty:-i.qty,ship:i.ship})));
+          await SalePointsView.sell(oldInv.userName, oldInv.items.map((i,k)=>({pid:i.pid,name:i.name,qty:i.qty,ship:olds[k]})));
         }catch(e2){}
         return;
       }
@@ -3983,8 +4043,9 @@ const actions = (canSetState||canEdit||canCancel||canPurge) ? `<td>
 
   /* إلغاء الفاتورة: إرجاع الكميات إلى شحناتها وتبقى الفاتورة بحالة "ملغي" */
   async cancelInvoice(id){
-    let inv = this.invoices.find(x=>x.id===id);
-    if(!inv){const r=await Sheet.get('invoices',id);if(!r)return;inv=M.inv.from(r);}
+    const row = await Sheet.get('invoices',id);
+    if(!row){alert('لم يتم العثور على الفاتورة');return;}
+    const inv = M.inv.from(row);
     const own = Auth.isRep() && inv.userName===Auth.currentUser.name;
     const acc = Auth.currentUser && Auth.currentUser.role==='accountant';
     if(!(Auth.isManager()||acc||own)){alert('لا تملك صلاحية الحذف');return;}
@@ -3994,17 +4055,20 @@ const actions = (canSetState||canEdit||canCancel||canPurge) ? `<td>
     if(reason===null) return;
 
     const sh = this.shipsOf(inv);
-    const back = inv.items.map((i,k)=>({name:i.name,qty:-i.qty,ship:sh[k]}));
-    const redo = inv.items.map((i,k)=>({name:i.name,qty:i.qty,ship:sh[k]}));
+    const back = inv.items.map((i,k)=>({pid:i.pid,name:i.name,qty:-i.qty,ship:sh[k]}));
+    const redo = inv.items.map((i,k)=>({pid:i.pid,name:i.name,qty:i.qty,ship:sh[k]}));
 
-    await SalePointsView.sell(inv.userName, back);
+    const res = await SalePointsView.sell(inv.userName, back);
+    const toStock = res.toStock || [];
     try{
       await Sheet.update('invoices',id,{SeyoufInvState:'ملغي',SeyoufInvResDel:reason});
     }catch(e){
       // فشل التحديث: أعد الكميات كما كانت
-      try{ await SalePointsView.sell(inv.userName, redo); }catch(e2){}
+      const again = redo.filter(x=>!toStock.some(t=>t.name===x.name && t.ship===String(x.ship).trim()));
+      try{ await SalePointsView.sell(inv.userName, again); }catch(e2){}
       return;
     }
+    await SalePointsView.toStock(toStock);
     this.closeDetail();
     await this.load();
     alert('تم إلغاء الفاتورة وإرجاع الكميات إلى الشحنات');
@@ -5390,7 +5454,6 @@ Auth.fillLastPhone();
   document.getElementById('loginPassword').addEventListener('keypress',e=>{if(e.key==='Enter')Auth.login();});
   App.loadCompany();
   await Auth.checkSession();
-
 });
 
 
