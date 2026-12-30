@@ -5390,13 +5390,7 @@ Auth.fillLastPhone();
   document.getElementById('loginPassword').addEventListener('keypress',e=>{if(e.key==='Enter')Auth.login();});
   App.loadCompany();
   await Auth.checkSession();
-  // تحقق دوري كل دقيقة من وجود المستخدم وصلاحياته
-  setInterval(async ()=>{
-    App.loadCompany();
-    if(!Auth.currentUser) return;
-    const ok = await Auth.refresh();
-    if(ok && document.getElementById('dashboard').style.display!=='none') App.updateCards();
-  },300000);
+
 });
 
 
