@@ -1446,13 +1446,29 @@ const headerTpl = (title,icon,actions='')=>`
   /* =========================================================
    تعديل سريع للمدفوع والباقي للفاتورة (للمندوب البائع)
    ========================================================= */
+/* ألوان حالات الدفع */
+const PAY_STATE_COLOR = {
+  'انتظار التأكيد':'#e02424',  // أحمر
+  'مدفوع':'#15915a',           // أخضر
+  'مدفوع جزئياً':'#e8710a',     // برتقالي
+  'غير مدفوع':'#e83e8c',       // وردي
+  'ملغي':'#e5484d'
+};
+const stateStyle = st => PAY_STATE_COLOR[st] ? `color:${PAY_STATE_COLOR[st]};font-weight:700;` : '';
+const stateSpan = st => st ? `<span style="${stateStyle(st)}">${esc(st)}</span>` : '—';
+
 const InvoiceQuickPay = {
+  paint(sel){
+    const c = PAY_STATE_COLOR[sel.value] || '';
+    sel.style.color = c;
+    sel.style.borderColor = c || 'var(--border)';
+    sel.style.fontWeight = '700';
+  },
   STATES:['مدفوع','مدفوع جزئياً','غير مدفوع','انتظار التأكيد'],
   isAcc(){ return !!Auth.currentUser && Auth.currentUser.role==='accountant'; },
-
     canState(){
     const u = Auth.currentUser;
-    return !!u && (u.role==='manager' || (u.permissions||[]).includes('invoices'));
+    return !!u && (u.role==='manager' || u.role==='accountant');
   },
 
   build(inv){
@@ -1470,11 +1486,10 @@ const InvoiceQuickPay = {
 
     // المندوب: عرض فقط (المدير والمحاسب فقط يغيّرون الحالة)
     if(!mgr && !acc){
-      const stColor = inv.state==='انتظار التأكيد' ? 'color:var(--warning);' : '';
       return `
       <div class="total-item"><span>المدفوع</span><span>${inv.paid.toFixed(2)}</span></div>
       <div class="total-item"><span>الباقي</span><span>${inv.remaining.toFixed(2)}</span></div>
-      <div class="total-item"><span>الحالة</span><span style="${stColor}">${esc(inv.state)||'—'}</span></div>
+      <div class="total-item"><span>الحالة</span><span>${stateSpan(inv.state)}</span></div>
       <div class="total-item"><span>طريقة الدفع</span><span>${esc(inv.payWay)||'—'}</span></div>`;
     }
 
@@ -1499,10 +1514,10 @@ const InvoiceQuickPay = {
       return inputs + `
       <div class="total-item">
         <span>الحالة</span>
-        <select id="qpState_${id}" onchange="InvoiceQuickPay.onState('${id}',${total})"
-          style="width:100%;min-width:0;padding:6px 4px;border:2px solid var(--border);border-radius:8px;font-family:inherit;font-size:.85rem;">
-          ${this.STATES.map(s=>`<option value="${s}" ${inv.state===s?'selected':''}>${s}</option>`).join('')}
-        </select>
+     <select id="qpState_${id}" onchange="InvoiceQuickPay.onState('${id}',${total})"
+  style="width:100%;min-width:0;padding:6px 4px;border:2px solid ${PAY_STATE_COLOR[inv.state]||'var(--border)'};border-radius:8px;font-family:inherit;font-size:.85rem;${stateStyle(inv.state)}">
+  ${this.STATES.map(s=>`<option value="${s}" style="${stateStyle(s)}" ${inv.state===s?'selected':''}>${s}</option>`).join('')}
+</select>
       </div>` + saveBtn;
     }
 
@@ -1516,12 +1531,14 @@ const InvoiceQuickPay = {
     r.value = remain.toFixed(2);
     const s=document.getElementById('qpState_'+id);   // المدير: تحديث الحالة تلقائياً (يمكنه تغييرها بعدها)
     if(s) s.value = remain<=0.009 ? 'مدفوع' : (paid>0.009 ? 'مدفوع جزئياً' : 'غير مدفوع');
+    if(s) this.paint(s);
   },
 
   onState(id,total){
     const s=document.getElementById('qpState_'+id);
     const p=document.getElementById('qpPaid_'+id), r=document.getElementById('qpRemain_'+id);
     if(!s||!p||!r) return;
+    this.paint(s);
     if(s.value==='مدفوع'){ p.value=Number(total).toFixed(2); r.value='0.00'; }
     else if(s.value==='غير مدفوع'){ p.value='0'; r.value=Number(total).toFixed(2); }
   },
@@ -3271,14 +3288,24 @@ const InvoicesView = {
       const canEdit = (mgr||acc) && !cancelled;
       const canCancel = !cancelled && (mgr||acc||own);
       const canPurge = cancelled && mgr;
-      const actions = (canEdit||canCancel||canPurge) ? `<td>
-        ${canEdit?`<button class="btn btn-edit btn-sm" onclick="InvoicesView.editInvoice('${inv.id}')">${ICONS.edit}</button>`:''}
-        ${canCancel?`<button class="btn btn-delete btn-sm" onclick="InvoicesView.cancelInvoice('${inv.id}')">${ICONS.trash}</button>`:''}
-        ${canPurge?`<button class="btn btn-delete btn-sm" title="حذف نهائي" onclick="InvoicesView.remove('${inv.id}')">${ICONS.trash}</button>`:''}
+      const canSetState = !cancelled && InvoiceQuickPay.canState();
+const actions = (canSetState||canEdit||canCancel||canPurge) ? `<td>
+  ${canSetState?`<button class="btn btn-save btn-sm" title="حفظ" onclick="InvoicesView.saveRowState('${inv.id}',this)">${ICONS.save}</button>`:''}
+  ${canEdit?
+        `<button class="btn btn-edit btn-sm" onclick="InvoicesView.editInvoice('${inv.id}')">${ICONS.edit}</button>`:''}
+        ${canCancel?
+        `<button class="btn btn-delete btn-sm" onclick="InvoicesView.cancelInvoice('${inv.id}')">${ICONS.trash}</button>`:''}
+        ${canPurge?
+        `<button class="btn btn-delete btn-sm" title="حذف نهائي" onclick="InvoicesView.remove('${inv.id}')">${ICONS.trash}</button>`:''}
       </td>` : '<td>—</td>';
       const st = cancelled
         ? `<span style="color:var(--danger);font-weight:700;" title="${esc(inv.resDel)}">ملغي</span>`
-        : (esc(inv.state)||'—');
+        : canSetState
+? `<select id="rowState_${inv.id}" onchange="InvoiceQuickPay.paint(this)"
+     style="min-width:125px;padding:5px 4px;border:2px solid ${PAY_STATE_COLOR[inv.state]||'var(--border)'};border-radius:8px;font-family:inherit;font-size:.85rem;${stateStyle(inv.state)}">
+     ${InvoiceQuickPay.STATES.map(x=>`<option value="${x}" style="${stateStyle(x)}" ${inv.state===x?'selected':''}>${x}</option>`).join('')}
+   </select>`
+: stateSpan(inv.state);
       return `<tr${cancelled?' style="opacity:.75"':''}>
         <td><a href="#" onclick="InvoicesView.showDetail('${inv.id}');return false;" style="font-weight:700;">${esc(inv.number)}</a></td>
         <td>${esc(inv.date)}</td><td>${esc(inv.userName)||'—'}</td><td>${esc(inv.customerName)||'—'}</td>
@@ -3286,6 +3313,53 @@ const InvoicesView = {
         ${actions}
       </tr>`;
     }).join('');
+  },
+
+    /* حفظ حالة الدفع من صف الجدول مباشرة */
+  async saveRowState(id,btn){
+    if(!InvoiceQuickPay.canState()){alert('لا تملك صلاحية');return;}
+    const sel = document.getElementById('rowState_'+id);
+    if(!sel) return;
+    const state = sel.value;
+    if(btn) btn.disabled = true;
+    try{
+      Loader.show('جارٍ حفظ التعديل...');
+      const current = await Sheet.get('invoices', id);
+      if(!current){ Loader.hide(); alert('لم يتم العثور على الفاتورة'); return; }
+      const inv = M.inv.from(current);
+      if(inv.state==='ملغي'){ Loader.hide(); alert('الفاتورة ملغاة مسبقاً'); return; }
+
+      const total = r2(inv.total);
+      let paid = r2(inv.paid);
+      if(state==='مدفوع') paid = total;
+      else if(state==='غير مدفوع') paid = 0;
+      else if(state==='مدفوع جزئياً' && (paid<=0.009 || paid>=total-0.009)){
+        Loader.hide();
+        const v = prompt(`أدخل المبلغ المدفوع (الإجمالي ${total.toFixed(2)})`);
+        if(v===null) return;
+        paid = r2(parseFloat(v)||0);
+        if(paid<=0.009 || paid>=total-0.009){alert('"مدفوع جزئياً" يتطلب مبلغاً مدفوعاً أقل من الإجمالي وأكبر من صفر');return;}
+        Loader.show('جارٍ حفظ التعديل...');
+      }
+      const remain = r2(Math.max(0, total-paid));
+
+      await Sheet.update('invoices', id, {
+        SeyoufInvAdvance:paid,
+        SeyoufInvBalance:remain,
+        SeyoufInvState:state
+      });
+      (this.allRows||[]).concat(this.invoices||[]).forEach(x=>{
+        if(String(x.id)===String(id)){ x.state=state; x.paid=paid; x.remaining=remain; }
+      });
+      Loader.hide();
+      await this.applyFilters();
+      await Dialog.alert('تم حفظ التعديل بنجاح');
+    }catch(e){
+      Loader.hide();
+      alert('تعذر حفظ التعديل');
+    }finally{
+      if(btn) btn.disabled = false;
+    }
   },
 
   /* أرقام الشحنات لكل منتج بنفس ترتيب المنتجات */
@@ -4973,7 +5047,7 @@ ${totals?`<div class="totals-box"><div class="totals-title">${L.totals}</div><di
             const x = isCancelled(i);
             const st = x
               ? `<span style="color:var(--danger);font-weight:700;">ملغي${i.resDel?' — '+esc(i.resDel):''}</span>`
-              : (esc(i.state)||'—');
+              : stateSpan(i.state);
             return `<tr${x?' style="opacity:.6;"':''}><td>${esc(i.number)}</td><td>${esc(i.date)}</td><td>${esc(i.customerName)||'—'}</td><td>${i.total.toFixed(2)}</td><td>${i.paid.toFixed(2)}</td><td>${i.remaining.toFixed(2)}</td><td>${st}</td></tr>`;
           }).join('')||'<tr class="empty-row"><td colspan="7">لا يوجد</td></tr>'}</tbody>
         </table></div>` + this.tot([
