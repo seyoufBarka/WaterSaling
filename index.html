@@ -4114,6 +4114,7 @@ const actions = (canSetState||canEdit||canCancel||canPurge) ? `<td>
          expect:{SeyoufInvQnt:oldInv.items.map(i=>i.qty).join(',')},
          expectNot:{SeyoufInvState:'ملغي'},
          row:{
+           SeyoufInvUserKind:this.repKind(),
           SeyoufInvCustomer:custName,
           SeyoufInvCusPhone:custPhone,
           SeyoufInvCusLocation:custLoc,
